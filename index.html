@@ -49,7 +49,6 @@
 
       <nav class="main-nav" aria-label="Main sections">
         <button type="button" class="nav-btn is-active" data-view="gallery">Cards</button>
-        <button type="button" class="nav-btn" data-view="artworks">Artworks</button>
         <button type="button" class="nav-btn" data-view="checklist">Starter checklist</button>
         <button type="button" class="nav-btn" data-view="guide">Guide &amp; stats</button>
       </nav>
@@ -75,8 +74,8 @@
             <p class="lede" id="heroLede">Every print of Grimer, Muk and their Alolan forms — in every language they have been printed in.</p>
             <div class="hero-stats" id="heroStats" aria-label="Archive statistics"></div>
             <div class="hero-actions">
-              <button type="button" class="btn primary" id="heroBrowseBtn">Browse all cards</button>
-              <button type="button" class="btn subtle" id="heroArtBtn">Explore artworks</button>
+              <button type="button" class="btn primary" id="heroBrowseBtn">Browse artworks</button>
+              <button type="button" class="btn subtle" id="heroChecklistBtn">View starter checklist</button>
             </div>
           </div>
           <div class="hero-fan" id="heroFan" aria-label="Featured cards"></div>
@@ -108,11 +107,11 @@
             <label class="select-field sort-field">
               <span>Sort</span>
               <select id="sortSelect">
-                <option value="oldest">Oldest first</option>
-                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest art first</option>
+                <option value="newest">Newest art first</option>
                 <option value="name">Name A–Z</option>
-                <option value="set">Set A–Z</option>
-                <option value="variants">Most variants</option>
+                <option value="printings">Most printings</option>
+                <option value="languages">Most languages</option>
               </select>
             </label>
             <button type="button" class="btn subtle small" id="clearFilters">Reset filters</button>
@@ -136,7 +135,7 @@
               <label class="select-field"><span>Owned</span>
                 <select id="ownedSelect">
                   <option value="all">All cards</option>
-                  <option value="owned">Owned (any variant)</option>
+                  <option value="owned">Owned (any printing)</option>
                   <option value="missing">Not owned yet</option>
                 </select>
               </label>
@@ -148,7 +147,7 @@
         </div>
 
         <div class="results-bar">
-          <p id="resultCount" class="result-count">Loading cards…</p>
+          <p id="resultCount" class="result-count">Loading artworks…</p>
           <div class="results-actions">
             <button type="button" class="link-btn" id="toggleOwnedViewBtn" hidden></button>
           </div>
@@ -157,41 +156,11 @@
         <div id="loadingState" class="loading-state">
           <div class="spinner" aria-hidden="true"></div>
           <p>Loading the archive…</p>
-          <p class="muted small">Reading 499 cards from CardCorpus data.</p>
+          <p class="muted small">Reading 55 artworks and 499 printings from CardCorpus data.</p>
         </div>
         <div id="errorState" class="error-state hidden" role="alert"></div>
 
-        <div class="card-grid" id="cardGrid"></div>
-        <div class="load-more-wrap" id="loadMoreWrap">
-          <button type="button" class="btn primary" id="loadMoreBtn">Show more cards</button>
-          <p class="muted small" id="loadMoreHint"></p>
-        </div>
-      </section>
-
-      <section id="view-artworks" class="view hidden" aria-labelledby="artworksTitle">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">Artwork index</p>
-            <h2 id="artworksTitle">Every painting, every printing</h2>
-            <p class="section-lede">Cards that share a painting are grouped together. Open an artwork to see every language and reprint that uses it.</p>
-          </div>
-          <div class="section-controls">
-            <div class="search-field small">
-              <span class="search-icon" aria-hidden="true">⌕</span>
-              <input type="search" id="artworkSearch" placeholder="Search artworks…" autocomplete="off" aria-label="Search artworks">
-            </div>
-            <label class="select-field">
-              <span>Sort</span>
-              <select id="artworkSort">
-                <option value="count">Most printings</option>
-                <option value="languages">Most languages</option>
-                <option value="oldest">Oldest first</option>
-                <option value="name">Name A–Z</option>
-              </select>
-            </label>
-          </div>
-        </div>
-        <div class="artwork-grid" id="artworkGrid"></div>
+        <div class="species-gallery" id="cardGrid"></div>
       </section>
 
       <section id="view-checklist" class="view hidden" aria-labelledby="checklistTitle">

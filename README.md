@@ -7,10 +7,10 @@ A static, multilingual gallery of **every Grimer and Muk card** catalogued by [C
 
 ## What is on the site
 
-- **499 unique card printings** across **14 languages**, with **792 variants** and **55 artworks** (numbers come from CardCorpus at build time).
-- **Cards gallery** — search and filter by Pokémon, form, language, set/product, rarity, finish and owned status; sort by date, name, set or variant count; lazy-loaded artwork from `img.cardcorpus.com`.
+- **499 unique card printings** across **14 languages**, with **792 variants** grouped into **55 artworks** (numbers come from CardCorpus at build time).
+- **Artwork gallery** — one tile per artwork, grouped **Grimer first, then Muk**. The same art never repeats for each language; instead every tile shows the available language options (e.g. EN, JP, FR) as clickable chips, plus printing counts. Filters work on artworks: species, form, language availability, set/product, rarity, finish and owned status; sort by oldest/newest art, name, most printings or most languages.
+- **Artwork detail view** — clicking a tile (or one of its language chips) opens all printings of that artwork, with a language switcher to focus on one language. Every printing card links into its full variant view.
 - **Card detail view** — every variant with its own picture, finish/edition/stamp chips, CardCorpus "tell" for spotting it, distribution details, and checkboxes to track ownership per variant. Shows the same artwork in every printing/language.
-- **Artworks view** — 55 paintings grouped together, opening into every printing that uses each artwork.
 - **Starter checklist** — all 48 rows from the original spreadsheet, matched 48/48 to CardCorpus cards, with the original printing notes and links into the full card view. Checkboxes mirror the collection tracker.
 - **Guide & stats** — the spreadsheet's language census (compared with live CardCorpus counts), foil/stamp guide, read-me and source credits.
 - **Collection tracker** — stored only in the browser's `localStorage`; export/import as JSON. No account, no backend.

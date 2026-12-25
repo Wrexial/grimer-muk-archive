@@ -4,8 +4,7 @@
 
   const STORAGE_OWNED = 'mukgallery.owned.v1';
   const STORAGE_THEME = 'mukgallery.theme.v1';
-  const PAGE_SIZE = 48;
-  const VIEWS = ['gallery', 'artworks', 'checklist', 'guide'];
+  const VIEWS = ['gallery', 'checklist', 'guide'];
   const XLSX_CODE_MAP = {
     EN: 'en', DE: 'de', FR: 'fr', IT: 'it', ES: 'es', 'ES-LA': 'es-419', PT: 'pt',
     NL: 'nl', JA: 'ja', KO: 'ko', 'ZH-S': 'zh-Hans', 'ZH-T': 'zh-Hant', TH: 'th', ID: 'id',
@@ -22,12 +21,10 @@
     owned: 'all',
     set: 'all',
     sort: 'oldest',
-    visibleLimit: PAGE_SIZE,
-    artworkQuery: '',
-    artworkSort: 'count',
     activeCardKey: null,
     selectedVariantKey: null,
     activeArtworkId: null,
+    artworkModalLanguage: null,
     ownedMap: {},
   };
 
@@ -175,6 +172,8 @@
   const isVariantOwned = (key) => !!state.ownedMap[key];
   const isCardOwned = (card) => card.variants.some((v) => !!state.ownedMap[v.key]);
   const ownedVariantCount = (card) => card.variants.reduce((n, v) => n + (state.ownedMap[v.key] ? 1 : 0), 0);
+  const artworkOwnedCount = (artwork) => (artwork._cards || []).reduce((n, c) => n + ownedVariantCount(c), 0);
+  const isArtworkOwned = (artwork) => artworkOwnedCount(artwork) > 0;
 
   function refreshProgress() {
     const ownedVariants = Object.keys(state.ownedMap).length;
@@ -317,7 +316,7 @@
     const set = params.get('set');
     if (set && sets.some((s) => s.id === set)) state.set = set;
     const sort = params.get('sort');
-    if (['oldest', 'newest', 'name', 'set', 'variants'].includes(sort)) state.sort = sort;
+    if (['oldest', 'newest', 'name', 'printings', 'languages'].includes(sort)) state.sort = sort;
     const langs = params.get('lang');
     if (langs) {
       for (const code of langs.split(',')) {
@@ -351,52 +350,32 @@
   // ------------------------------------------------------------------
   // Filtering and sorting
   // ------------------------------------------------------------------
-  function filterCards() {
+  function filterGalleryArtworks() {
     const tokens = fold(state.q).split(/\s+/).filter(Boolean);
-    const filtered = cards.filter((card) => {
-      if (state.species !== 'all' && String(card.dex) !== state.species) return false;
-      if (state.form !== 'all' && card.formGroup !== state.form) return false;
-      if (state.languages.size && !state.languages.has(card.language)) return false;
-      if (state.set !== 'all' && card.set.id !== state.set) return false;
-      if (state.rarity !== 'all' && rarityValue(card) !== state.rarity) return false;
-      if (state.finish !== 'all' && !card.finishSummary.includes(state.finish)) return false;
-      if (state.owned === 'owned' && !isCardOwned(card)) return false;
-      if (state.owned === 'missing' && isCardOwned(card)) return false;
-      if (tokens.length && !tokens.every((token) => card._searchFold.includes(token))) return false;
+    const list = artworks.filter((artwork) => {
+      if (state.species !== 'all' && String(artwork.dex) !== state.species) return false;
+      if (state.form !== 'all' && artwork.formGroup !== state.form) return false;
+      if (state.languages.size && !artwork.languages.some((code) => state.languages.has(code))) return false;
+      if (state.set !== 'all' && !artwork._setIds.has(state.set)) return false;
+      if (state.rarity !== 'all' && !artwork._rarities.has(state.rarity)) return false;
+      if (state.finish !== 'all' && !artwork._finishes.has(state.finish)) return false;
+      if (state.owned === 'owned' && !isArtworkOwned(artwork)) return false;
+      if (state.owned === 'missing' && isArtworkOwned(artwork)) return false;
+      if (tokens.length && !tokens.every((token) => artwork._searchFold.includes(token))) return false;
       return true;
     });
 
-    const byOldest = (a, b) => (a.released.sort || '').localeCompare(b.released.sort || '')
-      || (a.languageOrder - b.languageOrder)
-      || a.key.localeCompare(b.key);
+    const byOldest = (a, b) => (a._sortKey || '').localeCompare(b._sortKey || '')
+      || a.title.localeCompare(b.title)
+      || a.id.localeCompare(b.id);
     const comparators = {
       oldest: byOldest,
       newest: (a, b) => byOldest(b, a),
-      name: (a, b) => (a.englishName || '').localeCompare(b.englishName || '')
-        || (a.name || '').localeCompare(b.name || '')
-        || (a.languageOrder - b.languageOrder)
-        || byOldest(a, b),
-      set: (a, b) => (a.set.englishName || a.set.name || '').localeCompare(b.set.englishName || b.set.name || '')
-        || byOldest(a, b),
-      variants: (a, b) => (b.variantCount - a.variantCount) || byOldest(a, b),
+      name: (a, b) => a.title.localeCompare(b.title) || byOldest(a, b),
+      printings: (a, b) => (b.cardCount - a.cardCount) || (b.languageCount - a.languageCount) || byOldest(a, b),
+      languages: (a, b) => (b.languageCount - a.languageCount) || (b.cardCount - a.cardCount) || byOldest(a, b),
     };
-    filtered.sort(comparators[state.sort] || byOldest);
-    return filtered;
-  }
-
-  function filterArtworks() {
-    const tokens = fold(state.artworkQuery).split(/\s+/).filter(Boolean);
-    let list = artworks.filter((artwork) => {
-      if (!tokens.length) return true;
-      return tokens.every((token) => artwork._searchFold.includes(token));
-    });
-    const comparators = {
-      count: (a, b) => (b.cardCount - a.cardCount) || (b.languageCount - a.languageCount) || a.title.localeCompare(b.title),
-      languages: (a, b) => (b.languageCount - a.languageCount) || (b.cardCount - a.cardCount) || a.title.localeCompare(b.title),
-      oldest: (a, b) => String(a.firstYear || '9999').localeCompare(String(b.firstYear || '9999')) || a.title.localeCompare(b.title),
-      name: (a, b) => a.title.localeCompare(b.title) || String(a.firstYear || '').localeCompare(String(b.firstYear || '')),
-    };
-    list = list.slice().sort(comparators[state.artworkSort] || comparators.count);
+    list.sort(comparators[state.sort] || byOldest);
     return list;
   }
 
@@ -407,15 +386,15 @@
     const s = meta.stats;
     const lede = $('#heroLede');
     if (lede) {
-      lede.textContent = `Every print of Grimer, Muk and their Alolan forms — ${plural(s.cardCount, 'card printing', 'card printings')} across ${s.languageCount} languages, from ${s.earliest ? s.earliest.slice(0, 4) : '1997'} to ${s.latest ? s.latest.slice(0, 4) : 'today'}, with ${s.variantCount} tracked variants and ${s.artworkCount} artworks.`;
+      lede.textContent = `${s.artworkCount} unique artworks of Grimer, Muk and their Alolan forms — one tile per artwork, with every language option shown. ${plural(s.cardCount, 'card printing', 'card printings')} and ${s.variantCount} tracked variants across ${s.languageCount} languages, from ${s.earliest ? s.earliest.slice(0, 4) : '1997'} to ${s.latest ? s.latest.slice(0, 4) : 'today'}.`;
     }
     const stats = $('#heroStats');
     if (stats) {
       stats.innerHTML = [
+        [s.artworkCount, 'artworks'],
         [s.cardCount, 'printings'],
         [s.variantCount, 'variants'],
         [s.languageCount, 'languages'],
-        [s.artworkCount, 'artworks'],
       ].map(([n, label]) => `<span class="stat-pill"><strong>${esc(n)}</strong>${esc(label)}</span>`).join('');
     }
     const fan = $('#heroFan');
@@ -424,34 +403,40 @@
       let chosen = candidates.map((key) => cardsByKey.get(key)).filter(Boolean);
       if (chosen.length < 3) chosen = cards.filter((c) => c.catalog === 'english').slice(0, 3);
       fan.innerHTML = chosen.slice(0, 3).map((card) => `
-        <button type="button" class="fan-card" data-open-card="${esc(card.key)}" aria-label="Open ${esc(card.name)} (${esc(card.set.name)})">
+        <button type="button" class="fan-card" data-open-artwork="${esc(card.artworkId)}" aria-label="Open artwork ${esc(card.name)}">
           ${imageTag(card.displayImage, { alt: `${card.name} — ${card.set.name}`, width: 480, sizes: '220px', eager: true })}
-          <span class="fan-label"><span>${esc(card.englishName)}</span><span title="${esc(card.languageName)}">${esc(card.languageFlag)}</span></span>
+          <span class="fan-label"><span>${esc(card.englishName)}</span><span title="${esc(card.languageName)}">${esc(card.languageShort)}</span></span>
         </button>`).join('');
     }
   }
 
   function renderFilters() {
-    // Species chips
+    const artworkTotal = artworks.length;
+
+    // Species chips (one count per artwork, not per printing).
     const speciesBox = $('#speciesFilters');
     if (speciesBox) {
-      const grimer = meta.species.find((s) => s.dex === 88)?.count || 0;
-      const muk = meta.species.find((s) => s.dex === 89)?.count || 0;
+      const grimer = artworks.filter((a) => a.dex === 88).length;
+      const muk = artworks.filter((a) => a.dex === 89).length;
       const items = [
-        { value: 'all', label: 'All cards', count: meta.stats.cardCount },
+        { value: 'all', label: 'All artworks', count: artworkTotal },
         { value: '88', label: 'Grimer', count: grimer },
         { value: '89', label: 'Muk', count: muk },
       ];
       speciesBox.innerHTML = items.map((item) => `<button type="button" class="chip" data-species="${item.value}">${esc(item.label)} <span class="chip-count">${item.count}</span></button>`).join('');
     }
 
-    // Language chips
+    // Language chips: how many artworks are available in each language.
     const langBox = $('#languageFilters');
     if (langBox) {
-      const active = languagesByCode.size ? Array.from(languagesByCode.values()).filter((l) => l.cardCount > 0) : meta.languages.filter((l) => l.cardCount > 0);
-      const parts = [`<button type="button" class="chip" data-lang="all">All languages <span class="chip-count">${meta.stats.cardCount}</span></button>`];
+      const langCounts = new Map();
+      for (const artwork of artworks) {
+        for (const code of artwork.languages) langCounts.set(code, (langCounts.get(code) || 0) + 1);
+      }
+      const active = meta.languages.filter((l) => l.cardCount > 0);
+      const parts = [`<button type="button" class="chip" data-lang="all">All languages <span class="chip-count">${artworkTotal}</span></button>`];
       for (const lang of active) {
-        parts.push(`<button type="button" class="chip lang-chip" data-lang="${esc(lang.code)}" title="${esc(lang.name)}"><span class="flag" aria-hidden="true">${esc(lang.flag)}</span>${esc(lang.name)} <span class="chip-count">${lang.cardCount}</span></button>`);
+        parts.push(`<button type="button" class="chip lang-chip" data-lang="${esc(lang.code)}" title="${esc(lang.name)}"><span class="flag" aria-hidden="true">${esc(lang.flag)}</span>${esc(lang.name)} <span class="chip-count">${langCounts.get(lang.code) || 0}</span></button>`);
       }
       langBox.innerHTML = parts.join('');
     }
@@ -459,16 +444,17 @@
     // Form select
     const formSelect = $('#formSelect');
     if (formSelect) {
-      formSelect.innerHTML = `<option value="all">All forms ${meta.stats.cardCount}</option>` + meta.formGroups.map((fg) => `<option value="${esc(fg.value)}">${esc(fg.label)} (${fg.count})</option>`).join('');
+      const counts = new Map();
+      for (const artwork of artworks) counts.set(artwork.formGroup, (counts.get(artwork.formGroup) || 0) + 1);
+      formSelect.innerHTML = `<option value="all">All forms (${artworkTotal})</option>` + meta.formGroups.map((fg) => `<option value="${esc(fg.value)}">${esc(fg.label)} (${counts.get(fg.value) || 0})</option>`).join('');
     }
 
-    // Rarity select
+    // Rarity select: artworks that have at least one printing with that rarity.
     const raritySelect = $('#raritySelect');
     if (raritySelect) {
       const counts = new Map();
-      for (const card of cards) {
-        const value = rarityValue(card);
-        counts.set(value, (counts.get(value) || 0) + 1);
+      for (const artwork of artworks) {
+        for (const value of artwork._rarities) counts.set(value, (counts.get(value) || 0) + 1);
       }
       const entries = Array.from(counts.entries()).sort((a, b) => {
         if (a[0] === '__none__') return 1;
@@ -478,21 +464,30 @@
       raritySelect.innerHTML = `<option value="all">All rarities</option>` + entries.map(([value, count]) => `<option value="${esc(value)}">${esc(rarityLabel(value))} (${count})</option>`).join('');
     }
 
-    // Finish select
+    // Finish select: artworks with at least one variant in that finish.
     const finishSelect = $('#finishSelect');
     if (finishSelect) {
-      finishSelect.innerHTML = `<option value="all">All finishes</option>` + meta.finishes.map((f) => `<option value="${esc(f.value)}">${esc(f.value)} (${f.count})</option>`).join('');
+      const counts = new Map();
+      for (const artwork of artworks) {
+        for (const finish of artwork._finishes) counts.set(finish, (counts.get(finish) || 0) + 1);
+      }
+      const entries = Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      finishSelect.innerHTML = `<option value="all">All finishes</option>` + entries.map(([value, count]) => `<option value="${esc(value)}">${esc(value)} (${count})</option>`).join('');
     }
 
-    // Set select grouped by language
+    // Set select grouped by language, counting artworks in each set/product.
     const setSelect = $('#setSelect');
     if (setSelect) {
+      const setArtCounts = new Map();
+      for (const artwork of artworks) {
+        for (const setId of artwork._setIds) setArtCounts.set(setId, (setArtCounts.get(setId) || 0) + 1);
+      }
       const groups = new Map();
       for (const set of sets) {
         const code = set.language || '';
         const lang = languagesByCode.get(code);
         const key = lang ? lang.code : (set.catalog || 'other');
-        if (!groups.has(key)) groups.set(key, { order: lang ? languagesByCode.get(lang.code).order : 99, name: lang ? lang.name : (set.catalog || 'Other'), items: [] });
+        if (!groups.has(key)) groups.set(key, { order: lang ? lang.order : 99, name: lang ? lang.name : (set.catalog || 'Other'), items: [] });
         groups.get(key).items.push(set);
       }
       const ordered = Array.from(groups.values()).sort((a, b) => a.order - b.order);
@@ -501,7 +496,8 @@
         const options = group.items.map((set) => {
           const name = set.englishName || set.name;
           const year = set.released ? set.released.slice(0, 4) : '—';
-          return `<option value="${esc(set.id)}" title="${esc(set.name)}">${esc(name)} · ${esc(year)} (${set.cardCount})</option>`;
+          const artCount = setArtCounts.get(set.id) || 0;
+          return `<option value="${esc(set.id)}" title="${esc(set.name)}">${esc(name)} · ${esc(year)} (${artCount} ${artCount === 1 ? 'artwork' : 'artworks'})</option>`;
         }).join('');
         return `<optgroup label="${esc(group.name)} (${group.items.length})">${options}</optgroup>`;
       }).join('');
@@ -580,7 +576,6 @@
     state.finish = 'all';
     state.owned = 'all';
     state.set = 'all';
-    state.visibleLimit = PAGE_SIZE;
     syncFilterUI();
     renderGallery();
     writeURL();
@@ -589,127 +584,83 @@
   // ------------------------------------------------------------------
   // Rendering: gallery tiles
   // ------------------------------------------------------------------
-  function cardTileHTML(card) {
-    const owned = ownedVariantCount(card);
-    const anyOwned = owned > 0;
-    const defaultVariant = card.variants.find((v) => v.default) || card.variants.find((v) => v.id === card.defaultVariant) || card.variants[0];
-    const defaultOwned = !!(defaultVariant && state.ownedMap[defaultVariant.key]);
-    const setLabel = card.set.englishName || card.set.name;
-    const formTag = card.formGroup !== 'base'
-      ? `<span class="mini-tag ${esc(card.formGroup)}">${esc(formLabelFor(card))}</span>`
+  function artworkTileHTML(artwork) {
+    const owned = artworkOwnedCount(artwork);
+    const totalVariants = artwork._totalVariants || 0;
+    const formTag = artwork.formGroup !== 'base'
+      ? `<span class="mini-tag ${esc(artwork.formGroup)}">${esc(artwork.formLabel || (artwork.formGroup === 'alolan' ? 'Alolan' : 'Base + Alolan'))}</span>`
       : '';
-    const nameEn = card.name !== card.englishName
-      ? `<span class="tile-name-en">${esc(card.englishName)}</span>`
+    const langs = artwork.languages.map((code) => languagesByCode.get(code)).filter(Boolean);
+    const langButtons = langs.map((lang) => `<button type="button" class="lang-code-btn${state.languages.has(lang.code) ? ' is-active' : ''}" data-open-artwork="${esc(artwork.id)}" data-artwork-lang="${esc(lang.code)}" title="${esc(lang.name)} — show printings in ${esc(lang.name)}" aria-label="Show ${esc(artwork.title)} printings in ${esc(lang.name)}">${esc(lang.short)}</button>`).join('');
+    const cover = artwork.cover
+      ? imageTag(artwork.cover, { alt: `${artwork.title} artwork`, width: 480, sizes: '(max-width: 620px) 45vw, 260px' })
       : '';
-    const finishTags = card.finishSummary.slice(0, 2).map((f) => `<span class="mini-tag">${esc(f)}</span>`).join('');
-    const img = card.displayImage
-      ? imageTag(card.displayImage, { alt: `${card.name} — ${setLabel} ${card.number.printed || ''}`, width: 480, sizes: '(max-width: 620px) 45vw, 220px' })
-      : '';
-    return `<article class="card-tile${anyOwned ? ' is-owned' : ''}" data-card-key="${esc(card.key)}">
-      <button type="button" class="tile-open" data-open-card="${esc(card.key)}" aria-label="Open ${esc(card.name)} from ${esc(setLabel)}">
-        <span class="card-art">
-          ${img}
-          <span class="lang-badge" title="${esc(card.languageName)}">${esc(card.languageFlag)}</span>
-          ${owned ? `<span class="owned-badge">✓ ${owned}/${card.variantCount}</span>` : ''}
-          <span class="card-count-badge">${plural(card.variantCount, 'variant', 'variants')}</span>
+    return `<article class="artwork-card gallery-artwork" data-artwork-id="${esc(artwork.id)}">
+      <button type="button" class="artwork-open" data-open-artwork="${esc(artwork.id)}" aria-label="Open artwork ${esc(artwork.title)} — ${plural(artwork.cardCount, 'printing', 'printings')} in ${plural(artwork.languageCount, 'language', 'languages')}">
+        <span class="artwork-cover">
+          ${cover}
+          ${owned ? `<span class="artwork-owned">✓ ${owned}/${totalVariants} owned</span>` : ''}
+          <span class="artwork-count">${plural(artwork.cardCount, 'printing', 'printings')}</span>
         </span>
-        <span class="tile-meta">
-          <span class="tile-name">${esc(card.name)}</span>
-          ${nameEn}
-          <span class="tile-set">${esc(setLabel)} · ${esc(card.number.printed || card.number.short || '—')}</span>
-          <span class="tile-tags">
-            <span class="mini-tag">${esc(card.rarityLabel || card.rarity || 'No rarity mark')}</span>
-            ${formTag}
-            ${finishTags}
-          </span>
+        <span class="artwork-meta">
+          <span class="artwork-title-row"><span class="artwork-title">${esc(artwork.title)}</span>${formTag}</span>
+          <span class="artwork-sub">${esc(artwork.firstSet || '')} · first seen ${esc(artwork.firstYear || '—')}</span>
         </span>
       </button>
-      <button type="button" class="tile-own${defaultOwned ? ' is-on' : ''}" data-quick-own="${esc(card.key)}" aria-pressed="${defaultOwned ? 'true' : 'false'}" aria-label="Mark the default printing of ${esc(card.name)} owned" title="Mark the default printing owned">✓</button>
+      <div class="artwork-langs">
+        <span class="artwork-langs-label">${plural(artwork.languageCount, 'language', 'languages')}</span>
+        <div class="artwork-lang-list">${langButtons}</div>
+      </div>
     </article>`;
   }
 
   function renderGallery() {
-    const grid = $('#cardGrid');
+    const container = $('#cardGrid');
     const resultCount = $('#resultCount');
-    const loadWrap = $('#loadMoreWrap');
-    const loadBtn = $('#loadMoreBtn');
-    const loadHint = $('#loadMoreHint');
     const toggleOwnedBtn = $('#toggleOwnedViewBtn');
-    if (!grid) return;
+    if (!container) return;
+    if (!artworks.length) return;
 
-    if (!cards.length) return;
-    const filtered = filterCards();
-    const total = filtered.length;
-    const visible = filtered.slice(0, state.visibleLimit);
+    const filtered = filterGalleryArtworks();
+    const totalPrintings = filtered.reduce((n, a) => n + a.cardCount, 0);
+    const totalLanguages = new Set();
+    filtered.forEach((a) => a.languages.forEach((code) => totalLanguages.add(code)));
     const hasFilters = !!(state.q || state.species !== 'all' || state.languages.size || state.form !== 'all' || state.rarity !== 'all' || state.finish !== 'all' || state.owned !== 'all' || state.set !== 'all');
 
-    resultCount.innerHTML = total
-      ? `<strong>${total}</strong> ${total === 1 ? 'card' : 'cards'}${hasFilters ? ' match your filters' : ' in the archive'}${total > visible.length ? ` · showing ${visible.length}` : ''}`
-      : 'No cards match your filters';
+    resultCount.innerHTML = filtered.length
+      ? `<strong>${filtered.length}</strong> ${filtered.length === 1 ? 'artwork' : 'artworks'} · ${totalPrintings} printings${hasFilters ? ' match your filters' : ` in ${totalLanguages.size} languages`}`
+      : 'No artworks match your filters';
 
     if (toggleOwnedBtn) {
-      if (state.owned === 'all') {
-        toggleOwnedBtn.hidden = false;
-        toggleOwnedBtn.textContent = 'Show owned only';
-      } else if (state.owned === 'owned') {
-        toggleOwnedBtn.hidden = false;
-        toggleOwnedBtn.textContent = 'Show all cards';
-      } else {
-        toggleOwnedBtn.hidden = false;
-        toggleOwnedBtn.textContent = 'Show owned only';
-      }
+      toggleOwnedBtn.hidden = false;
+      toggleOwnedBtn.textContent = state.owned === 'owned' ? 'Show all artworks' : 'Show owned only';
     }
 
-    if (!total) {
-      grid.innerHTML = `<div class="empty-state"><strong>No slime found</strong>Try a different search or clear some filters.<br><button type="button" class="btn primary small" data-clear-filters style="margin-top:14px">Clear all filters</button></div>`;
-      loadWrap.classList.add('is-hidden');
+    if (!filtered.length) {
+      container.innerHTML = `<div class="empty-state"><strong>No artwork found</strong>Try a different search or clear some filters.<br><button type="button" class="btn primary small" data-clear-filters style="margin-top:14px">Clear all filters</button></div>`;
       return;
     }
 
-    grid.innerHTML = visible.map(cardTileHTML).join('');
-    const remaining = total - visible.length;
-    loadWrap.classList.toggle('is-hidden', remaining <= 0);
-    if (remaining > 0) {
-      loadBtn.textContent = `Show more cards (+${Math.min(PAGE_SIZE, remaining)})`;
-      loadHint.textContent = `${visible.length} of ${total} shown`;
-    }
-  }
-
-  // ------------------------------------------------------------------
-  // Rendering: artworks
-  // ------------------------------------------------------------------
-  function flagPill(lang) {
-    if (!lang) return '';
-    return `<span class="flag-pill" title="${esc(lang.name)}">${esc(lang.flag)}</span>`;
-  }
-
-  function renderArtworks() {
-    const grid = $('#artworkGrid');
-    if (!grid) return;
-    const list = filterArtworks();
-    if (!list.length) {
-      grid.innerHTML = `<div class="empty-state"><strong>No artworks found</strong>Try another search.</div>`;
-      return;
-    }
-    const formLabels = new Map(meta.formGroups.map((f) => [f.value, f.label]));
-    grid.innerHTML = list.map((artwork) => {
-      const langs = artwork.languages.map((code) => languagesByCode.get(code)).filter(Boolean);
-      const flags = langs.slice(0, 6).map(flagPill).join('');
-      const extra = langs.length > 6 ? `<span class="more-flags">+${langs.length - 6} more</span>` : '';
-      const cover = artwork.cover
-        ? imageTag(artwork.cover, { alt: `${artwork.title} artwork`, width: 480, sizes: '(max-width: 620px) 45vw, 260px' })
-        : '';
-      return `<button type="button" class="artwork-card" data-open-artwork="${esc(artwork.id)}" aria-label="Open artwork ${esc(artwork.title)} — ${plural(artwork.cardCount, 'printing', 'printings')}">
-        <span class="artwork-cover">
-          ${cover}
-          <span class="artwork-count">${plural(artwork.cardCount, 'printing', 'printings')}</span>
-        </span>
-        <span class="artwork-meta">
-          <span class="artwork-title">${esc(artwork.title)}</span>
-          <span class="artwork-sub">${esc(formLabels.get(artwork.formGroup) || artwork.formGroup)} · ${plural(artwork.languageCount, 'language', 'languages')} · first ${esc(artwork.firstYear || '—')}</span>
-          <span class="artwork-flags">${flags}${extra}</span>
-        </span>
-      </button>`;
+    const sections = [
+      { dex: 88, kicker: 'Species 088', title: 'Grimer' },
+      { dex: 89, kicker: 'Species 089', title: 'Muk' },
+    ];
+    container.innerHTML = sections.map((section) => {
+      const list = filtered.filter((a) => a.dex === section.dex);
+      if (!list.length) return '';
+      const printings = list.reduce((n, a) => n + a.cardCount, 0);
+      const langs = new Set();
+      list.forEach((a) => a.languages.forEach((code) => langs.add(code)));
+      return `<section class="species-section" aria-labelledby="species-${section.dex}">
+        <div class="species-head">
+          <div>
+            <p class="eyebrow">${esc(section.kicker)}</p>
+            <h2 id="species-${section.dex}">${esc(section.title)}</h2>
+          </div>
+          <p class="species-stats">${plural(list.length, 'artwork', 'artworks')} · ${plural(printings, 'printing', 'printings')} · ${plural(langs.size, 'language', 'languages')}</p>
+        </div>
+        <div class="artwork-grid">${list.map(artworkTileHTML).join('')}</div>
+      </section>`;
     }).join('');
   }
 
@@ -720,37 +671,52 @@
     const artwork = artworks.find((a) => a.id === state.activeArtworkId);
     if (!artwork) return;
     const scrollTop = panel.scrollTop;
-    const groupCards = artwork.cardKeys.map((key) => cardsByKey.get(key)).filter(Boolean)
-      .sort((a, b) => (a.languageOrder - b.languageOrder) || (a.released.sort || '').localeCompare(b.released.sort || '') || a.key.localeCompare(b.key));
-    const langs = artwork.languages.map((code) => languagesByCode.get(code)).filter(Boolean);
+
+    const availableCodes = artwork.languages.filter((code) => languagesByCode.has(code));
+    let modalLang = state.artworkModalLanguage;
+    if (modalLang && !availableCodes.includes(modalLang)) modalLang = null;
+    state.artworkModalLanguage = modalLang;
+
+    const allGroupCards = (artwork._cards || []).slice().sort((a, b) => (a.languageOrder - b.languageOrder)
+      || (a.released.sort || '').localeCompare(b.released.sort || '')
+      || a.key.localeCompare(b.key));
+    const groupCards = modalLang ? allGroupCards.filter((c) => c.language === modalLang) : allGroupCards;
+
+    const langButtons = [
+      `<button type="button" class="flag-pill${modalLang ? '' : ' is-active'}" data-artwork-modal-lang="" title="Show every language">All ${availableCodes.length}</button>`,
+      ...availableCodes.map((code) => {
+        const lang = languagesByCode.get(code);
+        return `<button type="button" class="flag-pill${modalLang === code ? ' is-active' : ''}" data-artwork-modal-lang="${esc(code)}" title="${esc(lang.name)}">${esc(lang.short)}</button>`;
+      }),
+    ].join('');
+
     const cover = artwork.cover ? imageTag(artwork.cover, { alt: `${artwork.title} artwork`, width: 480, sizes: '150px' }) : '';
     const printings = groupCards.map((card) => {
       const owned = ownedVariantCount(card);
       return `<button type="button" class="printing-card${owned ? ' is-owned' : ''}" data-open-card="${esc(card.key)}" aria-label="Open ${esc(card.name)} — ${esc(card.languageName)} ${esc(card.number.printed || '')}">
         ${card.displayImage ? imageTag(card.displayImage, { alt: `${card.name} — ${card.set.englishName || card.set.name}`, width: 240, sizes: '160px' }) : ''}
         <span class="printing-name">${esc(card.name)}</span>
-        <span class="printing-sub">${esc(card.languageFlag)} · ${esc(card.set.englishName || card.set.name)} · ${esc(card.number.printed || card.number.short || '')}</span>
+        <span class="printing-sub" title="${esc(card.languageName)}">${esc(card.languageShort)} · ${esc(card.set.englishName || card.set.name)} · ${esc(card.number.printed || card.number.short || '')}</span>
         ${owned ? `<span class="printing-owned">✓ ${owned}/${card.variantCount} owned</span>` : ''}
       </button>`;
     }).join('');
+
+    const filterNote = modalLang ? `Showing ${plural(groupCards.length, 'printing', 'printings')} in ${esc(languagesByCode.get(modalLang)?.name || modalLang)}. ` : '';
     content.innerHTML = `
       <div class="artwork-modal-head">
         <div class="artwork-modal-cover">${cover}</div>
         <div>
           <p class="eyebrow">Artwork index · ${artwork.kind === 'painting' ? 'shared painting' : 'unique card'}</p>
           <h2 id="artworkModalTitle">${esc(artwork.title)}</h2>
-          <p>${plural(artwork.cardCount, 'printing', 'printings')} across ${plural(artwork.languageCount, 'language', 'languages')} · first seen ${esc(artwork.firstYear || '—')}</p>
-          <div class="artwork-modal-flags">${langs.map(flagPill).join('')}</div>
-          <p class="fine-print">Open any printing below to see its variants, set details and collection checkboxes. The same artwork may be reused on a card with different game text or a later reprint.</p>
+          <p>${plural(artwork.cardCount, 'printing', 'printings')} across ${plural(artwork.languageCount, 'language', 'languages')} · first seen ${esc(artwork.firstYear || '—')}${artwork.firstSet ? ` · first set: ${esc(artwork.firstSet)}` : ''}</p>
+          <div class="artwork-modal-flags" role="group" aria-label="Filter printings by language">${langButtons}</div>
+          <p class="fine-print">${filterNote}Open any printing below to see its variants, set details and collection checkboxes. The same artwork may be reused on a card with different game text or a later reprint.</p>
         </div>
       </div>
       <div class="artwork-printings">${printings}</div>`;
     if (preserveScroll) panel.scrollTop = scrollTop;
   }
 
-  // ------------------------------------------------------------------
-  // Rendering: card modal
-  // ------------------------------------------------------------------
   function renderCardModal(preserveScroll = false) {
     const panel = $('#cardModal .modal-panel');
     const content = $('#cardModalContent');
@@ -848,7 +814,7 @@
       .sort((a, b) => (a.languageOrder - b.languageOrder) || (a.released.sort || '').localeCompare(b.released.sort || '') || a.key.localeCompare(b.key));
     const sameArt = sameArtCards.map((c) => `<button type="button" class="same-art-item${c.key === card.key ? ' is-current' : ''}" data-open-card="${esc(c.key)}" title="${esc(c.name)} — ${esc(c.set.name)}">
       ${c.displayImage ? imageTag(c.displayImage, { alt: `${c.name} — ${c.languageName}`, width: 240, sizes: '92px' }) : ''}
-      <span class="same-art-lang" title="${esc(c.languageName)}">${esc(c.languageFlag)}</span>
+      <span class="same-art-lang" title="${esc(c.languageName)}">${esc(c.languageShort)}</span>
       <span>${esc(c.set.englishName || c.set.name)} · ${esc(c.number.printed || c.number.short || '')}</span>
     </button>`).join('');
 
@@ -870,7 +836,7 @@
         </div>
         <div class="detail-info">
           <div class="detail-eyebrow">
-            <span>${esc(card.languageFlag)} ${esc(card.languageName)}</span>
+            <span>${esc(card.languageShort)} · ${esc(card.languageName)}</span>
             <span>·</span>
             <span>${esc(card.set.name)}${card.set.name !== card.set.englishName ? ` (${esc(card.set.englishName)})` : ''}</span>
             <span>·</span>
@@ -948,7 +914,7 @@
       const matchedCell = card
         ? `<button type="button" class="matched-btn" data-open-card="${esc(card.key)}">
             <strong>${esc(card.name)}</strong>
-            <span>${esc(card.languageFlag)} · ${esc(card.set.englishName || card.set.name)} · ${esc(card.number.printed || card.number.short || '')}</span>
+            <span>${esc(card.languageShort)} · ${esc(card.set.englishName || card.set.name)} · ${esc(card.number.printed || card.number.short || '')}</span>
             ${owned ? `<span class="owned-count-inline">✓ ${owned}/${card.variantCount} variants owned</span>` : ''}
           </button>`
         : `<span class="matched-missing">Not matched</span>`;
@@ -1078,7 +1044,7 @@
     const grimerCards = cards.filter((c) => c.dex === 88);
     const mukCards = cards.filter((c) => c.dex === 89);
     const formRows = meta.formGroups.map((fg) => breakdownRow(fg.label, cards.filter((c) => c.formGroup === fg.value))).join('');
-    const languageRows = meta.languages.filter((l) => l.cardCount > 0).map((lang) => breakdownRow(`${lang.flag} ${lang.name}`, cards.filter((c) => c.language === lang.code))).join('');
+    const languageRows = meta.languages.filter((l) => l.cardCount > 0).map((lang) => breakdownRow(`${lang.short} · ${lang.name}`, cards.filter((c) => c.language === lang.code))).join('');
 
     content.innerHTML = `
       <h2 id="collectionModalTitle">Your collection</h2>
@@ -1172,6 +1138,7 @@
     const artwork = artworks.find((a) => a.id === artworkId);
     if (!artwork) return;
     state.activeArtworkId = artworkId;
+    state.artworkModalLanguage = opts.lang && artwork.languages.includes(opts.lang) ? opts.lang : null;
     showModal($('#artworkModal'));
     renderArtworkModal(false);
     if (!opts.skipURL) writeURL();
@@ -1180,6 +1147,7 @@
   function closeArtworkModal(opts = {}) {
     hideModal($('#artworkModal'));
     state.activeArtworkId = null;
+    state.artworkModalLanguage = null;
     if (!opts.skipURL) writeURL();
   }
 
@@ -1197,6 +1165,7 @@
     state.activeCardKey = null;
     state.selectedVariantKey = null;
     state.activeArtworkId = null;
+    state.artworkModalLanguage = null;
     if (!opts.skipURL) writeURL();
   }
 
@@ -1226,7 +1195,6 @@
 
   function renderCurrentView() {
     if (state.view === 'gallery') renderGallery();
-    else if (state.view === 'artworks') renderArtworks();
     else if (state.view === 'checklist') renderChecklist();
     else if (state.view === 'guide') renderGuide();
   }
@@ -1256,7 +1224,7 @@
     $('#heroBrowseBtn')?.addEventListener('click', () => {
       $('#filterPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
-    $('#heroArtBtn')?.addEventListener('click', () => switchView('artworks'));
+    $('#heroChecklistBtn')?.addEventListener('click', () => switchView('checklist'));
 
     // Search
     let searchTimer = null;
@@ -1265,7 +1233,6 @@
       window.clearTimeout(searchTimer);
       searchTimer = window.setTimeout(() => {
         state.q = value.trim();
-        state.visibleLimit = PAGE_SIZE;
         const clear = $('#clearSearch');
         if (clear) clear.classList.toggle('hidden', !state.q);
         renderActiveFilters();
@@ -1275,7 +1242,6 @@
     });
     $('#clearSearch')?.addEventListener('click', () => {
       state.q = '';
-      state.visibleLimit = PAGE_SIZE;
       const input = $('#searchInput');
       if (input) { input.value = ''; input.focus(); }
       syncFilterUI();
@@ -1285,7 +1251,6 @@
     $('#clearFilters')?.addEventListener('click', clearAllFilters);
     $('#sortSelect')?.addEventListener('change', (e) => {
       state.sort = e.target.value;
-      state.visibleLimit = PAGE_SIZE;
       renderGallery();
       writeURL();
     });
@@ -1295,7 +1260,6 @@
       const chip = e.target.closest('[data-species]');
       if (!chip) return;
       state.species = chip.dataset.species;
-      state.visibleLimit = PAGE_SIZE;
       syncFilterUI();
       renderGallery();
       writeURL();
@@ -1311,7 +1275,6 @@
       } else {
         state.languages.add(code);
       }
-      state.visibleLimit = PAGE_SIZE;
       syncFilterUI();
       renderGallery();
       writeURL();
@@ -1321,7 +1284,6 @@
     const bindSelect = (id, key) => {
       $(id)?.addEventListener('change', (e) => {
         state[key] = e.target.value;
-        state.visibleLimit = PAGE_SIZE;
         syncFilterUI();
         renderGallery();
         writeURL();
@@ -1335,7 +1297,6 @@
 
     $('#toggleOwnedViewBtn')?.addEventListener('click', () => {
       state.owned = state.owned === 'owned' ? 'all' : 'owned';
-      state.visibleLimit = PAGE_SIZE;
       syncFilterUI();
       renderGallery();
       writeURL();
@@ -1355,31 +1316,9 @@
       else if (kind === 'finish') state.finish = 'all';
       else if (kind === 'owned') state.owned = 'all';
       else if (kind === 'set') state.set = 'all';
-      state.visibleLimit = PAGE_SIZE;
       syncFilterUI();
       renderGallery();
       writeURL();
-    });
-
-    // Load more
-    $('#loadMoreBtn')?.addEventListener('click', () => {
-      state.visibleLimit += PAGE_SIZE;
-      renderGallery();
-    });
-
-    // Artwork controls
-    let artworkTimer = null;
-    $('#artworkSearch')?.addEventListener('input', (e) => {
-      const value = e.target.value;
-      window.clearTimeout(artworkTimer);
-      artworkTimer = window.setTimeout(() => {
-        state.artworkQuery = value.trim();
-        renderArtworks();
-      }, 110);
-    });
-    $('#artworkSort')?.addEventListener('change', (e) => {
-      state.artworkSort = e.target.value;
-      renderArtworks();
     });
 
     // Document-level clicks for modal actions and delegated buttons
@@ -1412,10 +1351,18 @@
         return;
       }
 
+      const artworkModalLang = target.closest('[data-artwork-modal-lang]');
+      if (artworkModalLang) {
+        e.preventDefault();
+        state.artworkModalLanguage = artworkModalLang.dataset.artworkModalLang || null;
+        renderArtworkModal(false);
+        return;
+      }
+
       const openArtwork = target.closest('[data-open-artwork]');
       if (openArtwork) {
         e.preventDefault();
-        openArtworkModal(openArtwork.dataset.openArtwork);
+        openArtworkModal(openArtwork.dataset.openArtwork, { lang: openArtwork.dataset.artworkLang || null });
         return;
       }
 
@@ -1536,19 +1483,49 @@
     }
     languagesByCode = new Map(meta.languages.map((lang) => [lang.code, lang]));
     sets = meta.sets || [];
+    const formLabels = new Map(meta.formGroups.map((fg) => [fg.value, fg.label]));
     artworks = (meta.artworks || []).map((artwork) => {
       const groupCards = artwork.cardKeys.map((key) => cardsByKey.get(key)).filter(Boolean);
+      const firstCard = cardsByKey.get(artwork.coverKey) || groupCards[0] || null;
+      const setIds = new Set(groupCards.map((card) => card.set.id));
+      const finishes = new Set();
+      const rarities = new Set();
+      let totalVariants = 0;
+      for (const card of groupCards) {
+        totalVariants += card.variantCount;
+        for (const finish of card.finishSummary || []) finishes.add(finish);
+        rarities.add(rarityValue(card));
+      }
+      const speciesName = groupCards[0]?.speciesName || artwork.speciesName;
+      const dex = groupCards[0]?.dex || (speciesName === 'Grimer' ? 88 : 89);
+      const formGroup = groupCards[0]?.formGroup || artwork.formGroup;
+      const firstSet = firstCard ? (firstCard.set.englishName || firstCard.set.name) : '';
       const searchBits = [
         artwork.title,
-        artwork.speciesName,
+        speciesName,
+        firstSet,
         artwork.firstYear,
         ...artwork.languages.map((code) => {
           const lang = languagesByCode.get(code);
           return lang ? `${lang.name} ${lang.short} ${lang.code}` : code;
         }),
-        ...groupCards.map((card) => `${card.name} ${card.englishName} ${card.set.name} ${card.set.englishName} ${card.number.printed || ''} ${card.rarityLabel || card.rarity || ''}`),
+        ...groupCards.map((card) => `${card.name} ${card.englishName} ${card.set.name} ${card.set.englishName} ${card.number.printed || ''} ${card.rarityLabel || card.rarity || ''} ${card.search || ''}`),
       ];
-      return { ...artwork, _searchFold: fold(searchBits.join(' ')) };
+      return {
+        ...artwork,
+        dex,
+        speciesName,
+        formGroup,
+        formLabel: formLabels.get(formGroup) || formGroup,
+        firstSet,
+        _cards: groupCards,
+        _setIds: setIds,
+        _finishes: finishes,
+        _rarities: rarities,
+        _totalVariants: totalVariants,
+        _sortKey: firstCard ? (firstCard.released.sort || firstCard.released.date || '') : String(artwork.firstYear || ''),
+        _searchFold: fold(searchBits.join(' ')),
+      };
     });
 
     state.ownedMap = loadOwned();
