@@ -1,7 +1,7 @@
 # Grimer & Muk Archive
 
 **Live site:** https://grimer-muk-archive.netlify.app  
-**GitHub repository:** https://github.com/Wrexial/grimer-muk-archive
+**GitHub repository:** https://github.com/Wrexial/MukBind
 
 A static, multilingual gallery of **every Grimer and Muk card** catalogued by [CardCorpus](https://www.cardcorpus.com/) — including Alolan forms and cards that show both forms. It turns the original `Grimer_Muk_Multilingual_and_Variants.xlsx` checklist into a shareable website with artwork, variants and a private collection tracker.
 
@@ -38,7 +38,7 @@ No npm install or build step is required.
 
 This project is pushed to GitHub and connected to Netlify for continuous deployment:
 
-- Repository: https://github.com/Wrexial/grimer-muk-archive
+- Repository: https://github.com/Wrexial/MukBind
 - Live site: https://grimer-muk-archive.netlify.app
 - Netlify project: https://app.netlify.com/projects/grimer-muk-archive
 
