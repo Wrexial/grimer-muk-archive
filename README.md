@@ -36,13 +36,13 @@ No npm install or build step is required.
 
 ## Deploy to GitHub + Netlify
 
-This project is already pushed to GitHub and deployed to Netlify manually from the local folder:
+This project is pushed to GitHub and connected to Netlify for continuous deployment:
 
 - Repository: https://github.com/Wrexial/grimer-muk-archive
 - Live site: https://grimer-muk-archive.netlify.app
 - Netlify project: https://app.netlify.com/projects/grimer-muk-archive
 
-To make every GitHub push auto-deploy, open the Netlify project → **Site configuration → Build & deploy → Link repository**, choose the GitHub repository, leave the build command empty and confirm publish directory `.` (`netlify.toml` already sets `publish = "."`).
+Every push to `main` auto-deploys. Netlify needs no build command and publishes the repo root `.` (set in `netlify.toml`).
 
 To deploy manually from this folder instead:
 
