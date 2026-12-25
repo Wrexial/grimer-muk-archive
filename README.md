@@ -1,5 +1,8 @@
 # Grimer & Muk Archive
 
+**Live site:** https://grimer-muk-archive.netlify.app  
+**GitHub repository:** https://github.com/Wrexial/grimer-muk-archive
+
 A static, multilingual gallery of **every Grimer and Muk card** catalogued by [CardCorpus](https://www.cardcorpus.com/) — including Alolan forms and cards that show both forms. It turns the original `Grimer_Muk_Multilingual_and_Variants.xlsx` checklist into a shareable website with artwork, variants and a private collection tracker.
 
 ## What is on the site
@@ -33,20 +36,26 @@ No npm install or build step is required.
 
 ## Deploy to GitHub + Netlify
 
-1. Create a GitHub repository and push this folder:
-   ```bash
-   git init
-   git add .
-   git commit -m "Build Grimer & Muk card archive site"
-   git branch -M main
-   git remote add origin https://github.com/YOUR-USERNAME/YOUR-REPO.git
-   git push -u origin main
-   ```
-2. In Netlify: **Add new site → Import an existing project → GitHub**, choose the repository.
-3. Build settings: leave the build command empty and set **Publish directory** to `.` (the included `netlify.toml` already sets `publish = "."`).
-4. Deploy. Netlify will serve `index.html`, `styles.css`, `app.js` and the prebuilt `data/*.json` files directly.
+This project is already pushed to GitHub and deployed to Netlify manually from the local folder:
 
-You can also drag the folder onto Netlify Drop for a quick test deploy.
+- Repository: https://github.com/Wrexial/grimer-muk-archive
+- Live site: https://grimer-muk-archive.netlify.app
+- Netlify project: https://app.netlify.com/projects/grimer-muk-archive
+
+To make every GitHub push auto-deploy, open the Netlify project → **Site configuration → Build & deploy → Link repository**, choose the GitHub repository, leave the build command empty and confirm publish directory `.` (`netlify.toml` already sets `publish = "."`).
+
+To deploy manually from this folder instead:
+
+```bash
+netlify deploy --prod --dir=. --no-build
+```
+
+To create a fresh Netlify site from a copy of this folder:
+
+1. Create a GitHub repository and push the folder.
+2. In Netlify: **Add new site → Import an existing project → GitHub**, choose the repository.
+3. Leave the build command empty and set **Publish directory** to `.` (the included `netlify.toml` already sets `publish = "."`).
+4. Deploy. Netlify serves `index.html`, `styles.css`, `app.js` and the prebuilt `data/*.json` files directly.
 
 ## Refresh the CardCorpus data
 
