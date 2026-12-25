@@ -49,6 +49,7 @@
 
       <nav class="main-nav" aria-label="Main sections">
         <button type="button" class="nav-btn is-active" data-view="gallery">Cards</button>
+        <button type="button" class="nav-btn" data-view="binder">Binder</button>
         <button type="button" class="nav-btn" data-view="checklist">Starter checklist</button>
         <button type="button" class="nav-btn" data-view="guide">Guide &amp; stats</button>
       </nav>
@@ -75,7 +76,7 @@
             <div class="hero-stats" id="heroStats" aria-label="Archive statistics"></div>
             <div class="hero-actions">
               <button type="button" class="btn primary" id="heroBrowseBtn">Browse artworks</button>
-              <button type="button" class="btn subtle" id="heroChecklistBtn">View starter checklist</button>
+              <button type="button" class="btn subtle" id="heroBinderBtn">Open story binder</button>
             </div>
           </div>
           <div class="hero-fan" id="heroFan" aria-label="Featured cards"></div>
@@ -161,6 +162,30 @@
         <div id="errorState" class="error-state hidden" role="alert"></div>
 
         <div class="species-gallery" id="cardGrid"></div>
+      </section>
+
+      <section id="view-binder" class="view hidden" aria-labelledby="binderTitle">
+        <div class="section-head binder-head">
+          <div>
+            <p class="eyebrow">Storybook layout</p>
+            <h2 id="binderTitle">The Grimer &amp; Muk binder</h2>
+            <p class="section-lede">A spicy 3×3 narrative binder with Grimer and Muk at the core. Each page is a story beat: mix card art with printed story notes and supporting slots for photos or non-species cards. Click any pocket to edit it, drag pockets to swap them, and make the binder yours.</p>
+          </div>
+          <div class="binder-controls">
+            <button type="button" class="btn primary small" id="binderAddPageBtn">+ Add page</button>
+            <button type="button" class="btn subtle small" id="binderExportBtn">Export</button>
+            <button type="button" class="btn subtle small" id="binderImportBtn">Import</button>
+            <button type="button" class="btn danger small" id="binderResetBtn">Reset storybook</button>
+            <input type="file" id="binderImportInput" accept="application/json,.json" hidden>
+          </div>
+        </div>
+        <div class="binder-tips">
+          <span class="binder-legend"><span class="legend-dot art"></span>Artwork pocket</span>
+          <span class="binder-legend"><span class="legend-dot note"></span>Story note insert</span>
+          <span class="binder-legend"><span class="legend-dot support"></span>Supporting slot</span>
+          <span class="binder-tip-text">Click a pocket to edit · drag a pocket onto another to swap · saved in this browser</span>
+        </div>
+        <div class="binder-pages" id="binderPages"></div>
       </section>
 
       <section id="view-checklist" class="view hidden" aria-labelledby="checklistTitle">
@@ -284,6 +309,24 @@
     <div class="modal-panel collection-modal-panel" role="document">
       <button type="button" class="modal-close" data-close-collection aria-label="Close collection manager">×</button>
       <div id="collectionModalContent"></div>
+    </div>
+  </div>
+
+  <!-- Binder pocket editor modal -->
+  <div id="pocketModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pocketModalTitle">
+    <div class="modal-backdrop" data-close-pocket></div>
+    <div class="modal-panel pocket-modal-panel" role="document">
+      <button type="button" class="modal-close" data-close-pocket aria-label="Close pocket editor">×</button>
+      <div id="pocketModalContent"></div>
+    </div>
+  </div>
+
+  <!-- Binder page editor modal -->
+  <div id="pageModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pageModalTitle">
+    <div class="modal-backdrop" data-close-page></div>
+    <div class="modal-panel pocket-modal-panel" role="document">
+      <button type="button" class="modal-close" data-close-page aria-label="Close page editor">×</button>
+      <div id="pageModalContent"></div>
     </div>
   </div>
 

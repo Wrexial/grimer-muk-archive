@@ -4,7 +4,8 @@
 
   const STORAGE_OWNED = 'mukgallery.owned.v1';
   const STORAGE_THEME = 'mukgallery.theme.v1';
-  const VIEWS = ['gallery', 'checklist', 'guide'];
+  const STORAGE_BINDER = 'mukgallery.binder.v1';
+  const VIEWS = ['gallery', 'binder', 'checklist', 'guide'];
   const XLSX_CODE_MAP = {
     EN: 'en', DE: 'de', FR: 'fr', IT: 'it', ES: 'es', 'ES-LA': 'es-419', PT: 'pt',
     NL: 'nl', JA: 'ja', KO: 'ko', 'ZH-S': 'zh-Hans', 'ZH-T': 'zh-Hant', TH: 'th', ID: 'id',
@@ -26,6 +27,12 @@
     activeArtworkId: null,
     artworkModalLanguage: null,
     ownedMap: {},
+    binder: null,
+    editingPocket: null,
+    editingPageId: null,
+    pocketDraft: null,
+    dragPocket: null,
+    suppressPocketClick: 0,
   };
 
   let cards = [];
@@ -900,6 +907,513 @@
   }
 
   // ------------------------------------------------------------------
+  // Story binder
+  // ------------------------------------------------------------------
+  function defaultBinderPages() {
+    const art = (artworkId, language, caption) => ({ kind: 'artwork', artworkId, language: language || '', caption: caption || '' });
+    const note = (title, body) => ({ kind: 'note', title, body });
+    const support = (title, body) => ({ kind: 'supporting', title, body });
+    return [
+      {
+        id: 'born-in-sludge',
+        title: 'Born in the Sludge',
+        subtitle: 'Grimer · where the story begins',
+        pockets: [
+          note('Chapter One', 'Grimer crawls out of factory runoff: a Pokémon that turns pollution into personality. Every binder needs an opening beat — this is ours.'),
+          art('grimer-7wzj', 'en', 'Fossil · 1997 — the first Grimer'),
+          art('grimer-vski', 'en', 'Team Rocket · 1997'),
+          art('koga-s-grimer-zafr', 'en', "Koga's Grimer · 1999"),
+          art('grimer-m3ki', 'en', '151 · 2023 — core Grimer'),
+          art('team-aqua-s-grimer-f6qx', 'en', "Team Aqua's Grimer · 2015"),
+          art('team-rocket-s-grimer-vlsk', 'en', "Team Rocket's Grimer · 2025"),
+          support('Supporting print', 'Toxic barrels, pipes or a moonlit alley — one photo or non-Grimer card to set the scene.'),
+          note('Why Grimer?', 'From Fossil to Destined Rivals, every era has its own Grimer. Lining them up shows how the slime evolved in the art, not just the stats.'),
+        ],
+      },
+      {
+        id: 'hazard-evolves',
+        title: 'The Hazard Evolves',
+        subtitle: 'Muk · bigger, meaner, harder to ignore',
+        pockets: [
+          note('Chapter Two', "Grimer becomes Muk — a walking toxic spill with a grin. This page is Muk's takeover: classic Fossil horror, then the modern chase arts."),
+          art('muk-55by', 'en', 'Muk · Fossil 1997 (13/62 & 28/62)'),
+          art('dark-muk-eilm', 'en', 'Dark Muk · Team Rocket 1997'),
+          art('koga-s-muk-un4z', 'en', "Koga's Muk · Gym Challenge 1999"),
+          art('muk-ex-gcwk', 'en', 'Muk ex · EX Dragon 2003 — core centerpiece'),
+          art('muk-fgkg', 'en', 'Muk · Scarlet & Violet 2023'),
+          art('team-aqua-s-muk-rbxz', 'en', "Team Aqua's Muk · Double Crisis 2015"),
+          support('Supporting card', "Slot in a Koffing, Weezing or Garbodor to show Muk's poison-type family tree."),
+          note('The core two', 'Grimer and Muk are the whole story. Keeping both species at the centre makes the binder feel like one collection, not two.'),
+        ],
+      },
+      {
+        id: 'alola-blooms',
+        title: 'Alola Blooms',
+        subtitle: 'Alolan Grimer, Alolan Muk & the Tag Team era',
+        pockets: [
+          note('Chapter Three', 'Alola gave the sludge a new palette: rainbow teeth, oil-slick colours and crystal spikes. Time to turn up the saturation.'),
+          art('alolan-grimer-1goc', 'en', 'Alolan Grimer · Sun & Moon 2016'),
+          art('alolan-grimer-ynd9', 'en', 'Alolan Grimer · Team Up 2018'),
+          art('alolan-muk-3qp5', 'en', 'Alolan Muk · Sun & Moon 2016'),
+          art('muk-alolan-muk-gx-9tdf', 'en', 'Muk & Alolan Muk-GX · Unbroken Bonds 2019 — core centerpiece'),
+          art('alolan-muk-gx-dsrs', 'en', 'Alolan Muk-GX · Burning Shadows full art'),
+          art('alolan-muk-5um2', 'en', 'Alolan Muk · Cosmic Eclipse 2019'),
+          support('Supporting print', 'An Alolan shoreline or rainbow oil-slick print ties the bright Alolan palette together.'),
+          note('Both worlds', 'Alolan forms are still Grimer and Muk at heart. Put them beside Kanto arts so the contrast does the storytelling.'),
+        ],
+      },
+      {
+        id: 'world-tour',
+        title: 'The World Tour',
+        subtitle: 'Same art, every language · the variant hunt',
+        pockets: [
+          note('Chapter Four', 'One painting, a world of printings. This is the spicy rule: collect the art first, then chase the languages or finishes that make you happy.'),
+          art('muk-fgkg', 'ja', 'JP · Japanese'),
+          art('muk-fgkg', 'ko', 'KO · Korean'),
+          art('muk-fgkg', 'zh-Hans', 'ZH-S · Simplified Chinese'),
+          art('muk-fgkg', 'en', 'EN · English — core art'),
+          art('muk-fgkg', 'zh-Hant', 'ZH-T · Traditional Chinese'),
+          art('muk-fgkg', 'th', 'TH · Thai'),
+          art('muk-fgkg', 'id', 'ID · Indonesian'),
+          note('Make your own rules', "Follow the storybook idea: chase what inspires you and skip what breaks the budget. The archive's language chips make it easy to plan."),
+        ],
+      },
+    ];
+  }
+
+  function emptyBinderPocket() {
+    return { kind: 'supporting', title: 'Open pocket', body: 'Click to add artwork, a story note or a supporting slot.' };
+  }
+
+  function sanitizeBinderPocket(raw) {
+    if (!raw || typeof raw !== 'object') return emptyBinderPocket();
+    const kind = ['artwork', 'note', 'supporting'].includes(raw.kind) ? raw.kind : 'supporting';
+    if (kind === 'artwork') {
+      const artwork = artworks.find((a) => a.id === raw.artworkId);
+      if (artwork) {
+        const language = typeof raw.language === 'string' && artwork.languages.includes(raw.language) ? raw.language : '';
+        return {
+          kind: 'artwork',
+          artworkId: artwork.id,
+          language,
+          caption: String(raw.caption ?? '').slice(0, 140),
+        };
+      }
+      return {
+        kind: 'supporting',
+        title: String(raw.title || raw.caption || 'Supporting slot').slice(0, 80),
+        body: String(raw.body || '').slice(0, 400),
+      };
+    }
+    return {
+      kind,
+      title: String(raw.title ?? (kind === 'note' ? 'Story note' : 'Supporting slot')).slice(0, 80),
+      body: String(raw.body ?? '').slice(0, 400),
+    };
+  }
+
+  function sanitizeBinder(raw) {
+    if (!raw || !Array.isArray(raw.pages) || !raw.pages.length) return { pages: defaultBinderPages() };
+    const pages = raw.pages.slice(0, 24).map((page, pi) => {
+      const pocketsRaw = Array.isArray(page?.pockets) ? page.pockets : [];
+      const pockets = Array.from({ length: 9 }, (_, i) => sanitizeBinderPocket(pocketsRaw[i]));
+      return {
+        id: typeof page?.id === 'string' && page.id ? page.id.slice(0, 60) : `page-${Date.now().toString(36)}-${pi}`,
+        title: String(page?.title ?? `Page ${pi + 1}`).slice(0, 120),
+        subtitle: String(page?.subtitle ?? '').slice(0, 240),
+        pockets,
+      };
+    });
+    return { pages };
+  }
+
+  function loadBinder() {
+    try {
+      const raw = localStorage.getItem(STORAGE_BINDER);
+      if (!raw) return { pages: defaultBinderPages() };
+      return sanitizeBinder(JSON.parse(raw));
+    } catch (err) {
+      return { pages: defaultBinderPages() };
+    }
+  }
+
+  function saveBinder() {
+    try {
+      localStorage.setItem(STORAGE_BINDER, JSON.stringify(state.binder));
+    } catch (err) {
+      toast('Browser storage is unavailable — binder changes may not persist.');
+    }
+  }
+
+  function resolvePocketArtwork(pocket) {
+    const artwork = artworks.find((a) => a.id === pocket.artworkId);
+    if (!artwork) return null;
+    let card = null;
+    if (pocket.language) {
+      const matches = artwork._cards.filter((c) => c.language === pocket.language)
+        .sort((a, b) => (a.released.sort || '').localeCompare(b.released.sort || '') || a.key.localeCompare(b.key));
+      card = matches[0] || null;
+    }
+    if (!card) card = cardsByKey.get(artwork.coverKey) || artwork._cards[0] || null;
+    const image = card?.displayImage || artwork.cover;
+    const caption = pocket.caption || (card ? `${artwork.title} · ${card.languageShort}` : artwork.title);
+    return {
+      artwork,
+      card,
+      image,
+      langShort: card?.languageShort || '',
+      caption,
+    };
+  }
+
+  function binderPocketInner(pocket) {
+    if (pocket.kind === 'artwork') {
+      const resolved = resolvePocketArtwork(pocket);
+      if (resolved && resolved.image) {
+        return `<span class="pocket-art">${imageTag(resolved.image, { alt: `${resolved.artwork.title} artwork`, width: 480, sizes: '(max-width: 620px) 30vw, 150px' })}</span>
+          ${resolved.langShort ? `<span class="pocket-lang">${esc(resolved.langShort)}</span>` : ''}
+          <span class="pocket-caption">${esc(resolved.caption)}</span>`;
+      }
+      return `<span class="pocket-placeholder"><span class="placeholder-icon" aria-hidden="true">＋</span><span class="pocket-placeholder-title">Artwork missing</span><span class="pocket-placeholder-body">Click to pick an artwork.</span></span>`;
+    }
+    if (pocket.kind === 'note') {
+      return `<span class="pocket-note">
+        <span class="pocket-note-title">${esc(pocket.title || 'Story note')}</span>
+        <span class="pocket-note-body">${esc(pocket.body || '')}</span>
+      </span>`;
+    }
+    return `<span class="pocket-placeholder">
+      <span class="placeholder-icon" aria-hidden="true">＋</span>
+      <span class="pocket-placeholder-title">${esc(pocket.title || 'Supporting slot')}</span>
+      <span class="pocket-placeholder-body">${esc(pocket.body || '')}</span>
+    </span>`;
+  }
+
+  function renderBinder() {
+    const container = $('#binderPages');
+    if (!container || !state.binder) return;
+    container.innerHTML = state.binder.pages.map((page, pageIndex) => {
+      const pockets = page.pockets.map((pocket, pocketIndex) => `<button type="button" class="binder-pocket" draggable="true" data-page-id="${esc(page.id)}" data-pocket-index="${pocketIndex}" aria-label="Edit pocket ${pocketIndex + 1} on ${esc(page.title)}">
+        ${binderPocketInner(pocket)}
+      </button>`).join('');
+      return `<article class="binder-page" data-page-id="${esc(page.id)}">
+        <div class="binder-page-head">
+          <div>
+            <p class="binder-page-kicker">Page ${pageIndex + 1} / ${state.binder.pages.length}</p>
+            <h3>${esc(page.title)}</h3>
+            ${page.subtitle ? `<p>${esc(page.subtitle)}</p>` : ''}
+          </div>
+          <div class="binder-page-actions">
+            <button type="button" class="binder-icon-btn" data-edit-page="${esc(page.id)}" title="Edit page title" aria-label="Edit page ${pageIndex + 1} title">✎</button>
+            <button type="button" class="binder-icon-btn danger" data-remove-page="${esc(page.id)}" title="Remove page" aria-label="Remove page ${pageIndex + 1}" ${state.binder.pages.length <= 1 ? 'disabled' : ''}>×</button>
+          </div>
+        </div>
+        <div class="binder-grid">${pockets}</div>
+      </article>`;
+    }).join('');
+  }
+
+  function openPocketEditor(pageId, index) {
+    const page = state.binder?.pages.find((p) => p.id === pageId);
+    if (!page || !page.pockets[index]) return;
+    state.editingPocket = { pageId, index };
+    state.pocketDraft = JSON.parse(JSON.stringify(page.pockets[index]));
+    if (!state.pocketDraft.kind) state.pocketDraft.kind = 'artwork';
+    if (state.pocketDraft.kind === 'artwork' && !state.pocketDraft.artworkId) state.pocketDraft.artworkId = artworks[0]?.id || '';
+    showModal($('#pocketModal'));
+    renderPocketEditorForm();
+  }
+
+  function syncPocketDraftFromForm() {
+    if (!state.pocketDraft) return;
+    const kindEl = $('#pocketKind');
+    if (!kindEl) return;
+    state.pocketDraft.kind = kindEl.value;
+    const artSel = $('#pocketArtwork');
+    if (artSel) state.pocketDraft.artworkId = artSel.value;
+    const langSel = $('#pocketLang');
+    if (langSel) state.pocketDraft.language = langSel.value;
+    const captionEl = $('#pocketCaption');
+    if (captionEl) state.pocketDraft.caption = captionEl.value.trim();
+    const titleEl = $('#pocketTitle');
+    if (titleEl) state.pocketDraft.title = titleEl.value.trim();
+    const bodyEl = $('#pocketBody');
+    if (bodyEl) state.pocketDraft.body = bodyEl.value.trim();
+  }
+
+  function updatePocketEditorSections() {
+    const kind = $('#pocketKind')?.value || 'artwork';
+    const artFields = $('#pocketArtworkFields');
+    const textFields = $('#pocketTextFields');
+    if (artFields) artFields.classList.toggle('hidden', kind !== 'artwork');
+    if (textFields) textFields.classList.toggle('hidden', kind === 'artwork');
+    const titleLabel = $('#pocketTitleLabel');
+    const bodyLabel = $('#pocketBodyLabel');
+    if (kind === 'note') {
+      if (titleLabel) titleLabel.textContent = 'Heading';
+      if (bodyLabel) bodyLabel.textContent = 'Story text';
+    } else {
+      if (titleLabel) titleLabel.textContent = 'Slot heading';
+      if (bodyLabel) bodyLabel.textContent = 'What goes here?';
+    }
+    const openArtworkBtn = $('#pocketOpenArtworkBtn');
+    if (openArtworkBtn) openArtworkBtn.classList.toggle('hidden', kind !== 'artwork');
+  }
+
+  function populatePocketLanguageSelect() {
+    const artSel = $('#pocketArtwork');
+    const langSel = $('#pocketLang');
+    if (!artSel || !langSel) return;
+    const artwork = artworks.find((a) => a.id === artSel.value);
+    const current = state.pocketDraft?.language || '';
+    const langs = artwork ? artwork.languages.map((code) => languagesByCode.get(code)).filter(Boolean) : [];
+    const fallbackLabel = artwork ? (cardsByKey.get(artwork.coverKey)?.languageShort || 'default') : 'default';
+    langSel.innerHTML = `<option value="">Earliest printing (${esc(fallbackLabel)})</option>` + langs.map((lang) => `<option value="${esc(lang.code)}" ${current === lang.code ? 'selected' : ''}>${esc(lang.short)} · ${esc(lang.name)}</option>`).join('');
+    if (current && !langs.some((l) => l.code === current)) langSel.value = '';
+  }
+
+  function renderPocketEditorForm() {
+    const content = $('#pocketModalContent');
+    if (!content || !state.pocketDraft || !state.editingPocket) return;
+    const page = state.binder?.pages.find((p) => p.id === state.editingPocket.pageId);
+    if (!page) return;
+    const draft = state.pocketDraft;
+    const sortedArts = artworks.slice().sort((a, b) => (a.dex - b.dex) || a.title.localeCompare(b.title) || (a.firstYear || '').localeCompare(b.firstYear || '') || a.id.localeCompare(b.id));
+    const makeOptions = (list) => list.map((art) => `<option value="${esc(art.id)}" ${draft.artworkId === art.id ? 'selected' : ''}>${esc(art.title)} · ${esc(art.firstSet || '')} (${esc(art.firstYear || '—')})</option>`).join('');
+    const grimerArts = sortedArts.filter((a) => a.dex === 88);
+    const mukArts = sortedArts.filter((a) => a.dex === 89);
+    const artworkOptions = `<optgroup label="Grimer (${grimerArts.length})">${makeOptions(grimerArts)}</optgroup><optgroup label="Muk (${mukArts.length})">${makeOptions(mukArts)}</optgroup>`;
+    const kind = draft.kind || 'artwork';
+    content.innerHTML = `<div class="editor-form">
+      <h2 id="pocketModalTitle">Edit pocket ${state.editingPocket.index + 1}</h2>
+      <p class="hint">${esc(page.title)} · pick art from the archive, write a story insert, or leave a supporting slot for a physical card or photo.</p>
+      <label class="field"><span>Pocket type</span>
+        <select id="pocketKind">
+          <option value="artwork" ${kind === 'artwork' ? 'selected' : ''}>Pokémon artwork</option>
+          <option value="note" ${kind === 'note' ? 'selected' : ''}>Story note insert</option>
+          <option value="supporting" ${kind === 'supporting' ? 'selected' : ''}>Supporting slot (card / photo placeholder)</option>
+        </select>
+      </label>
+      <div id="pocketArtworkFields" class="editor-section">
+        <label class="field"><span>Artwork</span><select id="pocketArtwork">${artworkOptions}</select></label>
+        <div class="field-row">
+          <label class="field"><span>Language printing</span><select id="pocketLang"></select></label>
+          <label class="field"><span>Caption (optional)</span><input type="text" id="pocketCaption" maxlength="140" value="${esc(draft.caption || '')}" placeholder="e.g. Fossil · 1997"></label>
+        </div>
+        <p class="field-hint">Uses the first printing of that art in the chosen language; leave on earliest for the archive default.</p>
+      </div>
+      <div id="pocketTextFields" class="editor-section">
+        <label class="field"><span id="pocketTitleLabel">Heading</span><input type="text" id="pocketTitle" maxlength="80" value="${esc(draft.title || '')}"></label>
+        <label class="field"><span id="pocketBodyLabel">Text</span><textarea id="pocketBody" maxlength="400" placeholder="A short paragraph for the storybook page…">${esc(draft.body || '')}</textarea></label>
+        <p class="field-hint">Keep it short — these fit inside one binder pocket.</p>
+      </div>
+      <div class="editor-actions">
+        <button type="button" class="btn primary small" id="pocketSaveBtn">Save pocket</button>
+        <button type="button" class="btn subtle small" data-close-pocket>Cancel</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn subtle small" id="pocketOpenArtworkBtn">Open artwork details ↗</button>
+      </div>
+    </div>`;
+    populatePocketLanguageSelect();
+    updatePocketEditorSections();
+
+    $('#pocketKind')?.addEventListener('change', () => {
+      syncPocketDraftFromForm();
+      renderPocketEditorForm();
+    });
+    $('#pocketArtwork')?.addEventListener('change', () => {
+      syncPocketDraftFromForm();
+      const artwork = artworks.find((a) => a.id === $('#pocketArtwork')?.value);
+      if (artwork && !artwork.languages.includes(state.pocketDraft.language)) state.pocketDraft.language = '';
+      renderPocketEditorForm();
+    });
+    $('#pocketSaveBtn')?.addEventListener('click', savePocketEditor);
+    $('#pocketOpenArtworkBtn')?.addEventListener('click', () => {
+      syncPocketDraftFromForm();
+      const artId = state.pocketDraft?.artworkId;
+      if (!artId || !artworks.some((a) => a.id === artId)) {
+        toast('Pick an artwork first.');
+        return;
+      }
+      closePocketEditor();
+      openArtworkModal(artId);
+    });
+  }
+
+  function savePocketEditor() {
+    if (!state.editingPocket || !state.pocketDraft) return;
+    syncPocketDraftFromForm();
+    const page = state.binder?.pages.find((p) => p.id === state.editingPocket.pageId);
+    if (!page) return;
+    const draft = state.pocketDraft;
+    let pocket;
+    if (draft.kind === 'artwork') {
+      const artwork = artworks.find((a) => a.id === draft.artworkId);
+      if (!artwork) {
+        toast('Pick an artwork first.');
+        return;
+      }
+      pocket = {
+        kind: 'artwork',
+        artworkId: artwork.id,
+        language: artwork.languages.includes(draft.language) ? draft.language : '',
+        caption: String(draft.caption || '').slice(0, 140),
+      };
+    } else {
+      pocket = {
+        kind: draft.kind === 'note' ? 'note' : 'supporting',
+        title: String(draft.title || (draft.kind === 'note' ? 'Story note' : 'Supporting slot')).slice(0, 80),
+        body: String(draft.body || '').slice(0, 400),
+      };
+    }
+    page.pockets[state.editingPocket.index] = pocket;
+    saveBinder();
+    const pageId = state.editingPocket.pageId;
+    closePocketEditor();
+    renderBinder();
+    toast('Pocket updated.');
+  }
+
+  function closePocketEditor() {
+    hideModal($('#pocketModal'));
+    state.editingPocket = null;
+    state.pocketDraft = null;
+  }
+
+  function openPageEditor(pageId) {
+    const page = state.binder?.pages.find((p) => p.id === pageId);
+    if (!page) return;
+    state.editingPageId = pageId;
+    showModal($('#pageModal'));
+    renderPageEditorForm();
+  }
+
+  function renderPageEditorForm() {
+    const content = $('#pageModalContent');
+    if (!content) return;
+    const page = state.binder?.pages.find((p) => p.id === state.editingPageId);
+    if (!page) return;
+    const pageNumber = state.binder.pages.findIndex((p) => p.id === page.id) + 1;
+    content.innerHTML = `<div class="editor-form">
+      <h2 id="pageModalTitle">Edit page ${pageNumber}</h2>
+      <p class="hint">Give this 3×3 page a story beat. The title and subtitle sit above the pockets.</p>
+      <label class="field"><span>Page title</span><input type="text" id="pageTitleInput" maxlength="120" value="${esc(page.title)}"></label>
+      <label class="field"><span>Page subtitle</span><input type="text" id="pageSubtitleInput" maxlength="240" value="${esc(page.subtitle || '')}" placeholder="e.g. Grimer · where the story begins"></label>
+      <div class="editor-actions">
+        <button type="button" class="btn primary small" id="pageSaveBtn">Save page</button>
+        <button type="button" class="btn subtle small" data-close-page>Cancel</button>
+      </div>
+    </div>`;
+    $('#pageSaveBtn')?.addEventListener('click', () => {
+      page.title = ($('#pageTitleInput')?.value || '').trim().slice(0, 120) || `Page ${pageNumber}`;
+      page.subtitle = ($('#pageSubtitleInput')?.value || '').trim().slice(0, 240);
+      saveBinder();
+      closePageEditor();
+      renderBinder();
+      toast('Page updated.');
+    });
+  }
+
+  function closePageEditor() {
+    hideModal($('#pageModal'));
+    state.editingPageId = null;
+  }
+
+  function addBinderPage() {
+    if (!state.binder) return;
+    const id = `page-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const page = {
+      id,
+      title: `Page ${state.binder.pages.length + 1}`,
+      subtitle: 'A new chapter — click a pocket to add art or notes.',
+      pockets: Array.from({ length: 9 }, () => emptyBinderPocket()),
+    };
+    state.binder.pages.push(page);
+    saveBinder();
+    renderBinder();
+    openPageEditor(id);
+    window.setTimeout(() => {
+      const el = document.querySelector(`.binder-page[data-page-id="${id}"]`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  }
+
+  function removeBinderPage(pageId) {
+    if (!state.binder || state.binder.pages.length <= 1) {
+      toast('Keep at least one page in the binder.');
+      return;
+    }
+    const page = state.binder.pages.find((p) => p.id === pageId);
+    if (!page) return;
+    if (!window.confirm(`Remove “${page.title}” from the binder?`)) return;
+    state.binder.pages = state.binder.pages.filter((p) => p.id !== pageId);
+    saveBinder();
+    renderBinder();
+    toast('Page removed.');
+  }
+
+  function swapBinderPockets(src, dst) {
+    if (!state.binder || !src || !dst) return;
+    const pageA = state.binder.pages.find((p) => p.id === src.pageId);
+    const pageB = state.binder.pages.find((p) => p.id === dst.pageId);
+    if (!pageA || !pageB) return;
+    if (src.pageId === dst.pageId && src.index === dst.index) return;
+    const temp = pageA.pockets[src.index];
+    pageA.pockets[src.index] = pageB.pockets[dst.index];
+    pageB.pockets[dst.index] = temp;
+    saveBinder();
+    renderBinder();
+    toast('Pockets swapped.');
+  }
+
+  function exportBinder() {
+    if (!state.binder) return;
+    const payload = {
+      app: 'Grimer & Muk Archive',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      pages: state.binder.pages,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 1)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'grimer-muk-binder.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    toast(`Exported ${plural(state.binder.pages.length, 'binder page', 'binder pages')}`);
+  }
+
+  function importBinderFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        const sanitized = sanitizeBinder(parsed);
+        state.binder = sanitized;
+        saveBinder();
+        renderBinder();
+        toast(`Imported ${plural(sanitized.pages.length, 'binder page', 'binder pages')}`);
+      } catch (err) {
+        toast('Could not read that binder file.');
+      }
+    };
+    reader.onerror = () => toast('Could not read that binder file.');
+    reader.readAsText(file);
+  }
+
+  function resetBinder() {
+    if (!window.confirm('Reset the binder to the original Grimer & Muk storybook layout? Your custom pages and pockets will be replaced.')) return;
+    state.binder = { pages: defaultBinderPages() };
+    saveBinder();
+    renderBinder();
+    toast('Storybook layout restored.');
+  }
+
+  // ------------------------------------------------------------------
   // Rendering: checklist
   // ------------------------------------------------------------------
   function renderChecklist() {
@@ -1163,7 +1677,9 @@
   function updateBodyModalState() {
     const open = !$('#cardModal').classList.contains('hidden')
       || !$('#artworkModal').classList.contains('hidden')
-      || !$('#collectionModal').classList.contains('hidden');
+      || !$('#collectionModal').classList.contains('hidden')
+      || !$('#pocketModal').classList.contains('hidden')
+      || !$('#pageModal').classList.contains('hidden');
     document.body.classList.toggle('modal-open', open);
   }
 
@@ -1238,11 +1754,14 @@
   }
 
   function closeAllModals(opts = {}) {
-    ['#cardModal', '#artworkModal', '#collectionModal'].forEach((sel) => hideModal($(sel)));
+    ['#cardModal', '#artworkModal', '#collectionModal', '#pocketModal', '#pageModal'].forEach((sel) => hideModal($(sel)));
     state.activeCardKey = null;
     state.selectedVariantKey = null;
     state.activeArtworkId = null;
     state.artworkModalLanguage = null;
+    state.editingPocket = null;
+    state.pocketDraft = null;
+    state.editingPageId = null;
     if (!opts.skipURL) writeURL();
   }
 
@@ -1272,6 +1791,7 @@
 
   function renderCurrentView() {
     if (state.view === 'gallery') renderGallery();
+    else if (state.view === 'binder') renderBinder();
     else if (state.view === 'checklist') renderChecklist();
     else if (state.view === 'guide') renderGuide();
   }
@@ -1292,6 +1812,52 @@
       e.target.value = '';
     });
 
+    // Story binder controls
+    $('#binderAddPageBtn')?.addEventListener('click', addBinderPage);
+    $('#binderExportBtn')?.addEventListener('click', exportBinder);
+    $('#binderImportBtn')?.addEventListener('click', () => $('#binderImportInput')?.click());
+    $('#binderResetBtn')?.addEventListener('click', resetBinder);
+    $('#binderImportInput')?.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) importBinderFile(file);
+      e.target.value = '';
+    });
+
+    // Binder drag-and-drop pocket swapping (desktop)
+    const binderPagesEl = $('#binderPages');
+    binderPagesEl?.addEventListener('dragstart', (e) => {
+      const pocket = e.target.closest('.binder-pocket');
+      if (!pocket) return;
+      state.dragPocket = { pageId: pocket.dataset.pageId, index: Number(pocket.dataset.pocketIndex) };
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', `${pocket.dataset.pageId}:${pocket.dataset.pocketIndex}`);
+      }
+      pocket.classList.add('is-dragging');
+    });
+    binderPagesEl?.addEventListener('dragend', (e) => {
+      $$('.binder-pocket.is-dragging, .binder-pocket.is-drop-target').forEach((el) => el.classList.remove('is-dragging', 'is-drop-target'));
+      state.dragPocket = null;
+    });
+    binderPagesEl?.addEventListener('dragover', (e) => {
+      const pocket = e.target.closest('.binder-pocket');
+      if (!pocket || !state.dragPocket) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      $$('.binder-pocket.is-drop-target').forEach((el) => { if (el !== pocket) el.classList.remove('is-drop-target'); });
+      pocket.classList.add('is-drop-target');
+    });
+    binderPagesEl?.addEventListener('drop', (e) => {
+      const pocket = e.target.closest('.binder-pocket');
+      if (!pocket || !state.dragPocket) return;
+      e.preventDefault();
+      const dst = { pageId: pocket.dataset.pageId, index: Number(pocket.dataset.pocketIndex) };
+      const src = state.dragPocket;
+      state.dragPocket = null;
+      state.suppressPocketClick = Date.now() + 300;
+      swapBinderPockets(src, dst);
+    });
+
     // Nav
     $$('.nav-btn').forEach((btn) => btn.addEventListener('click', () => switchView(btn.dataset.view)));
     $$('[data-nav-view]').forEach((el) => el.addEventListener('click', (e) => {
@@ -1301,7 +1867,7 @@
     $('#heroBrowseBtn')?.addEventListener('click', () => {
       $('#filterPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
-    $('#heroChecklistBtn')?.addEventListener('click', () => switchView('checklist'));
+    $('#heroBinderBtn')?.addEventListener('click', () => switchView('binder'));
 
     // Search
     let searchTimer = null;
@@ -1403,12 +1969,28 @@
       const target = e.target;
       if (!(target instanceof Element)) return;
 
+      const closePocket = target.closest('[data-close-pocket]');
+      if (closePocket) { closePocketEditor(); return; }
+      const closePage = target.closest('[data-close-page]');
+      if (closePage) { closePageEditor(); return; }
       const closeCard = target.closest('[data-close-card]');
       if (closeCard) { closeCardModal(); return; }
       const closeArtwork = target.closest('[data-close-artwork]');
       if (closeArtwork) { closeArtworkModal(); return; }
       const closeCollection = target.closest('[data-close-collection]');
       if (closeCollection) { closeCollectionModal(); return; }
+
+      const editPage = target.closest('[data-edit-page]');
+      if (editPage) { e.preventDefault(); openPageEditor(editPage.dataset.editPage); return; }
+      const removePage = target.closest('[data-remove-page]');
+      if (removePage) { e.preventDefault(); removeBinderPage(removePage.dataset.removePage); return; }
+      const pocketBtn = target.closest('.binder-pocket');
+      if (pocketBtn) {
+        if (Date.now() < state.suppressPocketClick) return;
+        e.preventDefault();
+        openPocketEditor(pocketBtn.dataset.pageId, Number(pocketBtn.dataset.pocketIndex));
+        return;
+      }
 
       const clearFilters = target.closest('[data-clear-filters]');
       if (clearFilters) { clearAllFilters(); return; }
@@ -1488,7 +2070,9 @@
     // Keyboard
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
-      if (!$('#collectionModal').classList.contains('hidden')) closeCollectionModal();
+      if (!$('#pocketModal').classList.contains('hidden')) closePocketEditor();
+      else if (!$('#pageModal').classList.contains('hidden')) closePageEditor();
+      else if (!$('#collectionModal').classList.contains('hidden')) closeCollectionModal();
       else if (!$('#cardModal').classList.contains('hidden')) closeCardModal();
       else if (!$('#artworkModal').classList.contains('hidden')) closeArtworkModal();
     });
@@ -1605,6 +2189,7 @@
       };
     });
 
+    state.binder = loadBinder();
     state.ownedMap = loadOwned();
     readURL();
 
