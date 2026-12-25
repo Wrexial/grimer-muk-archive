@@ -1,0 +1,15 @@
+# Local caches used by scripts/build_data.py
+.cache/
+.work/
+
+# Python
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+Thumbs.db
+node_modules/
+
+# Netlify CLI link state
+.netlify/

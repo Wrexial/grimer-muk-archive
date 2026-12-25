@@ -1,0 +1,1578 @@
+/* Grimer & Muk Archive — vanilla JS, no build step. */
+(() => {
+  'use strict';
+
+  const STORAGE_OWNED = 'mukgallery.owned.v1';
+  const STORAGE_THEME = 'mukgallery.theme.v1';
+  const PAGE_SIZE = 48;
+  const VIEWS = ['gallery', 'artworks', 'checklist', 'guide'];
+  const XLSX_CODE_MAP = {
+    EN: 'en', DE: 'de', FR: 'fr', IT: 'it', ES: 'es', 'ES-LA': 'es-419', PT: 'pt',
+    NL: 'nl', JA: 'ja', KO: 'ko', 'ZH-S': 'zh-Hans', 'ZH-T': 'zh-Hant', TH: 'th', ID: 'id',
+  };
+
+  const state = {
+    view: 'gallery',
+    q: '',
+    species: 'all',
+    languages: new Set(),
+    form: 'all',
+    rarity: 'all',
+    finish: 'all',
+    owned: 'all',
+    set: 'all',
+    sort: 'oldest',
+    visibleLimit: PAGE_SIZE,
+    artworkQuery: '',
+    artworkSort: 'count',
+    activeCardKey: null,
+    selectedVariantKey: null,
+    activeArtworkId: null,
+    ownedMap: {},
+  };
+
+  let cards = [];
+  let meta = null;
+  let checklist = [];
+  let cardsByKey = new Map();
+  let variantsByKey = new Map();
+  let languagesByCode = new Map();
+  let artworks = [];
+  let sets = [];
+  let lastFocused = null;
+  let toastTimer = null;
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  // ------------------------------------------------------------------
+  // Small utilities
+  // ------------------------------------------------------------------
+  function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[ch]));
+  }
+
+  function fold(value) {
+    return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  }
+
+  function plural(n, one, many) {
+    return `${n} ${n === 1 ? one : many}`;
+  }
+
+  function unique(values) {
+    return Array.from(new Set(values.filter(Boolean)));
+  }
+
+  function formatDate(iso) {
+    if (!iso) return '—';
+    const [y, m, d] = iso.split('-').map(Number);
+    if (!y || !m || !d) return iso;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  }
+
+  function imgUrl(id, width = 480) {
+    return id ? `https://img.cardcorpus.com/s1/${width}/${id}.avif` : '';
+  }
+
+  function imageTag(id, opts = {}) {
+    const { alt = '', width = 480, sizes = '220px', eager = false, className = '' } = opts;
+    if (!id) return '';
+    const src = imgUrl(id, width);
+    const srcset = width >= 960
+      ? `${imgUrl(id, 480)} 480w, ${imgUrl(id, 960)} 960w`
+      : `${imgUrl(id, 240)} 240w, ${imgUrl(id, 480)} 480w, ${imgUrl(id, 960)} 960w`;
+    return `<img${className ? ` class="${esc(className)}"` : ''} src="${src}" srcset="${srcset}" sizes="${esc(sizes)}" alt="${esc(alt)}" loading="${eager ? 'eager' : 'lazy'}" decoding="async" draggable="false" onerror="this.classList.add('is-broken')">`;
+  }
+
+  function toast(message) {
+    const el = $('#toast');
+    el.textContent = message;
+    el.classList.add('is-visible');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => el.classList.remove('is-visible'), 2300);
+  }
+
+  function langName(code) {
+    const lang = languagesByCode.get(code);
+    return lang ? lang.name : code;
+  }
+
+  function speciesLabel(dex) {
+    return dex === 88 ? 'Grimer' : 'Muk';
+  }
+
+  function formLabelFor(card) {
+    return card.formGroup === 'alolan' ? 'Alolan' : card.formGroup === 'dual' ? 'Base + Alolan' : '';
+  }
+
+  function rarityValue(card) {
+    return card.rarityLabel || card.rarity || '__none__';
+  }
+
+  function rarityLabel(value) {
+    if (!value || value === 'all') return 'All rarities';
+    return value === '__none__' ? 'No rarity mark' : value;
+  }
+
+  // ------------------------------------------------------------------
+  // Theme
+  // ------------------------------------------------------------------
+  function initTheme() {
+    let saved = null;
+    try { saved = localStorage.getItem(STORAGE_THEME); } catch (e) { /* ignore */ }
+    const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+    const theme = saved === 'light' || saved === 'dark' ? saved : (prefersLight ? 'light' : 'dark');
+    document.documentElement.dataset.theme = theme;
+    updateThemeIcon();
+  }
+
+  function updateThemeIcon() {
+    const dark = document.documentElement.dataset.theme !== 'light';
+    const icon = $('#themeIcon');
+    if (icon) icon.textContent = dark ? '🌙' : '☀️';
+    const btn = $('#themeToggle');
+    if (btn) btn.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
+  }
+
+  function toggleTheme() {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem(STORAGE_THEME, next); } catch (e) { /* ignore */ }
+    updateThemeIcon();
+  }
+
+  // ------------------------------------------------------------------
+  // Collection storage
+  // ------------------------------------------------------------------
+  function loadOwned() {
+    try {
+      const raw = localStorage.getItem(STORAGE_OWNED);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return {};
+      const out = {};
+      for (const key of Object.keys(parsed)) {
+        if (parsed[key] && variantsByKey.has(key)) out[key] = true;
+      }
+      return out;
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveOwned() {
+    try {
+      localStorage.setItem(STORAGE_OWNED, JSON.stringify(state.ownedMap));
+    } catch (e) {
+      toast('Browser storage is unavailable — collection changes may not persist.');
+    }
+  }
+
+  const isVariantOwned = (key) => !!state.ownedMap[key];
+  const isCardOwned = (card) => card.variants.some((v) => !!state.ownedMap[v.key]);
+  const ownedVariantCount = (card) => card.variants.reduce((n, v) => n + (state.ownedMap[v.key] ? 1 : 0), 0);
+
+  function refreshProgress() {
+    const ownedVariants = Object.keys(state.ownedMap).length;
+    const ownedCards = cards.filter(isCardOwned).length;
+    const totalVariants = meta.stats.variantCount;
+    const totalCards = meta.stats.cardCount;
+    const pct = totalVariants ? (ownedVariants / totalVariants) * 100 : 0;
+
+    const pill = $('#collectionPill');
+    if (pill) pill.textContent = `${ownedVariants} / ${totalVariants}`;
+    const summary = $('#stripSummary');
+    if (summary) summary.textContent = `${ownedVariants} of ${totalVariants} variants owned · ${ownedCards} of ${totalCards} cards started`;
+    const fill = $('#stripProgressFill');
+    if (fill) fill.style.width = `${pct}%`;
+    const track = $('#stripProgress');
+    if (track) track.setAttribute('aria-valuenow', String(Math.round(pct)));
+  }
+
+  function toggleVariant(vKey, force) {
+    if (!variantsByKey.has(vKey)) return;
+    const want = force === undefined ? !state.ownedMap[vKey] : !!force;
+    if (want) state.ownedMap[vKey] = true;
+    else delete state.ownedMap[vKey];
+    saveOwned();
+    refreshProgress();
+    renderCurrentView();
+    refreshOpenModals();
+  }
+
+  function setCardOwned(card, want) {
+    if (!card) return;
+    if (want) {
+      const defaultVariant = card.variants.find((v) => v.default) || card.variants.find((v) => v.id === card.defaultVariant) || card.variants[0];
+      if (defaultVariant) state.ownedMap[defaultVariant.key] = true;
+    } else {
+      for (const v of card.variants) delete state.ownedMap[v.key];
+    }
+    saveOwned();
+    refreshProgress();
+    renderCurrentView();
+    refreshOpenModals();
+  }
+
+  function toggleDefaultVariant(card) {
+    if (!card) return;
+    const defaultVariant = card.variants.find((v) => v.default) || card.variants.find((v) => v.id === card.defaultVariant) || card.variants[0];
+    if (defaultVariant) toggleVariant(defaultVariant.key);
+  }
+
+  function markAllVariants(card) {
+    if (!card) return;
+    for (const v of card.variants) state.ownedMap[v.key] = true;
+    saveOwned();
+    refreshProgress();
+    renderCurrentView();
+    refreshOpenModals();
+  }
+
+  function exportCollection() {
+    const payload = {
+      app: 'Grimer & Muk Archive',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      owned: Object.keys(state.ownedMap),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 1)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'grimer-muk-collection.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+    toast(`Exported ${plural(Object.keys(state.ownedMap).length, 'owned variant', 'owned variants')}`);
+  }
+
+  function importCollectionFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        let rawKeys = [];
+        if (Array.isArray(parsed)) rawKeys = parsed;
+        else if (parsed && Array.isArray(parsed.owned)) rawKeys = parsed.owned;
+        else if (parsed && parsed.owned && typeof parsed.owned === 'object') {
+          rawKeys = Object.keys(parsed.owned).filter((k) => parsed.owned[k]);
+        } else if (parsed && typeof parsed === 'object') {
+          rawKeys = Object.keys(parsed).filter((k) => parsed[k]);
+        }
+        const valid = rawKeys.filter((k) => typeof k === 'string' && variantsByKey.has(k));
+        state.ownedMap = {};
+        for (const key of valid) state.ownedMap[key] = true;
+        saveOwned();
+        refreshProgress();
+        renderCurrentView();
+        refreshOpenModals();
+        toast(`Imported ${plural(valid.length, 'owned variant', 'owned variants')}${rawKeys.length !== valid.length ? ` (${rawKeys.length - valid.length} unrecognised skipped)` : ''}`);
+      } catch (err) {
+        toast('Could not read that collection file.');
+      }
+    };
+    reader.onerror = () => toast('Could not read that collection file.');
+    reader.readAsText(file);
+  }
+
+  function resetCollection() {
+    if (!Object.keys(state.ownedMap).length) {
+      toast('Your collection is already empty.');
+      return;
+    }
+    if (!window.confirm('Clear every owned marking in this browser? Export a backup first if you want to keep it.')) return;
+    state.ownedMap = {};
+    saveOwned();
+    refreshProgress();
+    renderCurrentView();
+    refreshOpenModals();
+    toast('Collection cleared.');
+  }
+
+  // ------------------------------------------------------------------
+  // URL state
+  // ------------------------------------------------------------------
+  function readURL() {
+    const params = new URLSearchParams(window.location.search);
+    const view = params.get('view');
+    if (VIEWS.includes(view)) state.view = view;
+    if (params.has('q')) state.q = params.get('q') || '';
+    const species = params.get('species');
+    if (species === '88' || species === '89') state.species = species;
+    const form = params.get('form');
+    if (['base', 'alolan', 'dual'].includes(form)) state.form = form;
+    const rarity = params.get('rarity');
+    if (rarity) state.rarity = rarity;
+    const finish = params.get('finish');
+    if (finish) state.finish = finish;
+    const owned = params.get('owned');
+    if (['all', 'owned', 'missing'].includes(owned)) state.owned = owned;
+    const set = params.get('set');
+    if (set && sets.some((s) => s.id === set)) state.set = set;
+    const sort = params.get('sort');
+    if (['oldest', 'newest', 'name', 'set', 'variants'].includes(sort)) state.sort = sort;
+    const langs = params.get('lang');
+    if (langs) {
+      for (const code of langs.split(',')) {
+        if (languagesByCode.has(code)) state.languages.add(code);
+      }
+    }
+    const card = params.get('card');
+    if (card && cardsByKey.has(card)) state.activeCardKey = card;
+    const artwork = params.get('artwork');
+    if (artwork && artworks.some((a) => a.id === artwork)) state.activeArtworkId = artwork;
+  }
+
+  function writeURL() {
+    const params = new URLSearchParams();
+    params.set('view', state.view);
+    if (state.q) params.set('q', state.q);
+    if (state.species !== 'all') params.set('species', state.species);
+    if (state.languages.size) params.set('lang', Array.from(state.languages).join(','));
+    if (state.form !== 'all') params.set('form', state.form);
+    if (state.rarity !== 'all') params.set('rarity', state.rarity);
+    if (state.finish !== 'all') params.set('finish', state.finish);
+    if (state.owned !== 'all') params.set('owned', state.owned);
+    if (state.set !== 'all') params.set('set', state.set);
+    if (state.sort !== 'oldest') params.set('sort', state.sort);
+    if (state.activeCardKey) params.set('card', state.activeCardKey);
+    if (state.activeArtworkId) params.set('artwork', state.activeArtworkId);
+    const query = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+  }
+
+  // ------------------------------------------------------------------
+  // Filtering and sorting
+  // ------------------------------------------------------------------
+  function filterCards() {
+    const tokens = fold(state.q).split(/\s+/).filter(Boolean);
+    const filtered = cards.filter((card) => {
+      if (state.species !== 'all' && String(card.dex) !== state.species) return false;
+      if (state.form !== 'all' && card.formGroup !== state.form) return false;
+      if (state.languages.size && !state.languages.has(card.language)) return false;
+      if (state.set !== 'all' && card.set.id !== state.set) return false;
+      if (state.rarity !== 'all' && rarityValue(card) !== state.rarity) return false;
+      if (state.finish !== 'all' && !card.finishSummary.includes(state.finish)) return false;
+      if (state.owned === 'owned' && !isCardOwned(card)) return false;
+      if (state.owned === 'missing' && isCardOwned(card)) return false;
+      if (tokens.length && !tokens.every((token) => card._searchFold.includes(token))) return false;
+      return true;
+    });
+
+    const byOldest = (a, b) => (a.released.sort || '').localeCompare(b.released.sort || '')
+      || (a.languageOrder - b.languageOrder)
+      || a.key.localeCompare(b.key);
+    const comparators = {
+      oldest: byOldest,
+      newest: (a, b) => byOldest(b, a),
+      name: (a, b) => (a.englishName || '').localeCompare(b.englishName || '')
+        || (a.name || '').localeCompare(b.name || '')
+        || (a.languageOrder - b.languageOrder)
+        || byOldest(a, b),
+      set: (a, b) => (a.set.englishName || a.set.name || '').localeCompare(b.set.englishName || b.set.name || '')
+        || byOldest(a, b),
+      variants: (a, b) => (b.variantCount - a.variantCount) || byOldest(a, b),
+    };
+    filtered.sort(comparators[state.sort] || byOldest);
+    return filtered;
+  }
+
+  function filterArtworks() {
+    const tokens = fold(state.artworkQuery).split(/\s+/).filter(Boolean);
+    let list = artworks.filter((artwork) => {
+      if (!tokens.length) return true;
+      return tokens.every((token) => artwork._searchFold.includes(token));
+    });
+    const comparators = {
+      count: (a, b) => (b.cardCount - a.cardCount) || (b.languageCount - a.languageCount) || a.title.localeCompare(b.title),
+      languages: (a, b) => (b.languageCount - a.languageCount) || (b.cardCount - a.cardCount) || a.title.localeCompare(b.title),
+      oldest: (a, b) => String(a.firstYear || '9999').localeCompare(String(b.firstYear || '9999')) || a.title.localeCompare(b.title),
+      name: (a, b) => a.title.localeCompare(b.title) || String(a.firstYear || '').localeCompare(String(b.firstYear || '')),
+    };
+    list = list.slice().sort(comparators[state.artworkSort] || comparators.count);
+    return list;
+  }
+
+  // ------------------------------------------------------------------
+  // Rendering: static pieces
+  // ------------------------------------------------------------------
+  function renderHero() {
+    const s = meta.stats;
+    const lede = $('#heroLede');
+    if (lede) {
+      lede.textContent = `Every print of Grimer, Muk and their Alolan forms — ${plural(s.cardCount, 'card printing', 'card printings')} across ${s.languageCount} languages, from ${s.earliest ? s.earliest.slice(0, 4) : '1997'} to ${s.latest ? s.latest.slice(0, 4) : 'today'}, with ${s.variantCount} tracked variants and ${s.artworkCount} artworks.`;
+    }
+    const stats = $('#heroStats');
+    if (stats) {
+      stats.innerHTML = [
+        [s.cardCount, 'printings'],
+        [s.variantCount, 'variants'],
+        [s.languageCount, 'languages'],
+        [s.artworkCount, 'artworks'],
+      ].map(([n, label]) => `<span class="stat-pill"><strong>${esc(n)}</strong>${esc(label)}</span>`).join('');
+    }
+    const fan = $('#heroFan');
+    if (fan) {
+      const candidates = ['english/fossil|48', 'english/fossil|13', 'english/burning-shadows|138'];
+      let chosen = candidates.map((key) => cardsByKey.get(key)).filter(Boolean);
+      if (chosen.length < 3) chosen = cards.filter((c) => c.catalog === 'english').slice(0, 3);
+      fan.innerHTML = chosen.slice(0, 3).map((card) => `
+        <button type="button" class="fan-card" data-open-card="${esc(card.key)}" aria-label="Open ${esc(card.name)} (${esc(card.set.name)})">
+          ${imageTag(card.displayImage, { alt: `${card.name} — ${card.set.name}`, width: 480, sizes: '220px', eager: true })}
+          <span class="fan-label"><span>${esc(card.englishName)}</span><span title="${esc(card.languageName)}">${esc(card.languageFlag)}</span></span>
+        </button>`).join('');
+    }
+  }
+
+  function renderFilters() {
+    // Species chips
+    const speciesBox = $('#speciesFilters');
+    if (speciesBox) {
+      const grimer = meta.species.find((s) => s.dex === 88)?.count || 0;
+      const muk = meta.species.find((s) => s.dex === 89)?.count || 0;
+      const items = [
+        { value: 'all', label: 'All cards', count: meta.stats.cardCount },
+        { value: '88', label: 'Grimer', count: grimer },
+        { value: '89', label: 'Muk', count: muk },
+      ];
+      speciesBox.innerHTML = items.map((item) => `<button type="button" class="chip" data-species="${item.value}">${esc(item.label)} <span class="chip-count">${item.count}</span></button>`).join('');
+    }
+
+    // Language chips
+    const langBox = $('#languageFilters');
+    if (langBox) {
+      const active = languagesByCode.size ? Array.from(languagesByCode.values()).filter((l) => l.cardCount > 0) : meta.languages.filter((l) => l.cardCount > 0);
+      const parts = [`<button type="button" class="chip" data-lang="all">All languages <span class="chip-count">${meta.stats.cardCount}</span></button>`];
+      for (const lang of active) {
+        parts.push(`<button type="button" class="chip lang-chip" data-lang="${esc(lang.code)}" title="${esc(lang.name)}"><span class="flag" aria-hidden="true">${esc(lang.flag)}</span>${esc(lang.name)} <span class="chip-count">${lang.cardCount}</span></button>`);
+      }
+      langBox.innerHTML = parts.join('');
+    }
+
+    // Form select
+    const formSelect = $('#formSelect');
+    if (formSelect) {
+      formSelect.innerHTML = `<option value="all">All forms ${meta.stats.cardCount}</option>` + meta.formGroups.map((fg) => `<option value="${esc(fg.value)}">${esc(fg.label)} (${fg.count})</option>`).join('');
+    }
+
+    // Rarity select
+    const raritySelect = $('#raritySelect');
+    if (raritySelect) {
+      const counts = new Map();
+      for (const card of cards) {
+        const value = rarityValue(card);
+        counts.set(value, (counts.get(value) || 0) + 1);
+      }
+      const entries = Array.from(counts.entries()).sort((a, b) => {
+        if (a[0] === '__none__') return 1;
+        if (b[0] === '__none__') return -1;
+        return b[1] - a[1] || rarityLabel(a[0]).localeCompare(rarityLabel(b[0]));
+      });
+      raritySelect.innerHTML = `<option value="all">All rarities</option>` + entries.map(([value, count]) => `<option value="${esc(value)}">${esc(rarityLabel(value))} (${count})</option>`).join('');
+    }
+
+    // Finish select
+    const finishSelect = $('#finishSelect');
+    if (finishSelect) {
+      finishSelect.innerHTML = `<option value="all">All finishes</option>` + meta.finishes.map((f) => `<option value="${esc(f.value)}">${esc(f.value)} (${f.count})</option>`).join('');
+    }
+
+    // Set select grouped by language
+    const setSelect = $('#setSelect');
+    if (setSelect) {
+      const groups = new Map();
+      for (const set of sets) {
+        const code = set.language || '';
+        const lang = languagesByCode.get(code);
+        const key = lang ? lang.code : (set.catalog || 'other');
+        if (!groups.has(key)) groups.set(key, { order: lang ? languagesByCode.get(lang.code).order : 99, name: lang ? lang.name : (set.catalog || 'Other'), items: [] });
+        groups.get(key).items.push(set);
+      }
+      const ordered = Array.from(groups.values()).sort((a, b) => a.order - b.order);
+      setSelect.innerHTML = `<option value="all">All sets &amp; products (${sets.length})</option>` + ordered.map((group) => {
+        group.items.sort((a, b) => (a.englishName || a.name || '').localeCompare(b.englishName || b.name || '') || String(a.released || '').localeCompare(String(b.released || '')));
+        const options = group.items.map((set) => {
+          const name = set.englishName || set.name;
+          const year = set.released ? set.released.slice(0, 4) : '—';
+          return `<option value="${esc(set.id)}" title="${esc(set.name)}">${esc(name)} · ${esc(year)} (${set.cardCount})</option>`;
+        }).join('');
+        return `<optgroup label="${esc(group.name)} (${group.items.length})">${options}</optgroup>`;
+      }).join('');
+    }
+  }
+
+  function syncFilterUI() {
+    const searchInput = $('#searchInput');
+    if (searchInput && document.activeElement !== searchInput) searchInput.value = state.q;
+    else if (searchInput) searchInput.value = state.q;
+    const clearSearch = $('#clearSearch');
+    if (clearSearch) clearSearch.classList.toggle('hidden', !state.q);
+    const sortSelect = $('#sortSelect');
+    if (sortSelect) sortSelect.value = state.sort;
+    const formSelect = $('#formSelect');
+    if (formSelect) formSelect.value = state.form;
+    const raritySelect = $('#raritySelect');
+    if (raritySelect) raritySelect.value = state.rarity;
+    const finishSelect = $('#finishSelect');
+    if (finishSelect) finishSelect.value = state.finish;
+    const ownedSelect = $('#ownedSelect');
+    if (ownedSelect) ownedSelect.value = state.owned;
+    const setSelect = $('#setSelect');
+    if (setSelect) setSelect.value = state.set;
+
+    $$('#speciesFilters .chip').forEach((chip) => {
+      chip.classList.toggle('is-active', chip.dataset.species === state.species);
+    });
+    $$('#languageFilters .chip').forEach((chip) => {
+      const code = chip.dataset.lang;
+      const active = code === 'all' ? state.languages.size === 0 : state.languages.has(code);
+      chip.classList.toggle('is-active', active);
+    });
+
+    renderActiveFilters();
+    const moreCount = [state.form !== 'all', state.rarity !== 'all', state.finish !== 'all', state.owned !== 'all', state.set !== 'all'].filter(Boolean).length;
+    const badge = $('#moreFilterBadge');
+    if (badge) {
+      badge.textContent = String(moreCount);
+      badge.classList.toggle('hidden', moreCount === 0);
+    }
+    if (moreCount > 0) {
+      const more = $('#moreFilters');
+      if (more) more.open = true;
+    }
+  }
+
+  function renderActiveFilters() {
+    const box = $('#activeFilters');
+    if (!box) return;
+    const items = [];
+    if (state.q) items.push({ kind: 'q', value: '', label: `Search: “${state.q}”` });
+    if (state.species !== 'all') items.push({ kind: 'species', value: '', label: speciesLabel(Number(state.species)) });
+    for (const code of Array.from(state.languages).sort((a, b) => (languagesByCode.get(a)?.order || 99) - (languagesByCode.get(b)?.order || 99))) {
+      const lang = languagesByCode.get(code);
+      items.push({ kind: 'language', value: code, label: `${lang ? `${lang.flag} ` : ''}${lang ? lang.name : code}` });
+    }
+    if (state.form !== 'all') items.push({ kind: 'form', value: '', label: meta.formGroups.find((f) => f.value === state.form)?.label || state.form });
+    if (state.rarity !== 'all') items.push({ kind: 'rarity', value: '', label: rarityLabel(state.rarity) });
+    if (state.finish !== 'all') items.push({ kind: 'finish', value: '', label: state.finish });
+    if (state.owned !== 'all') items.push({ kind: 'owned', value: '', label: state.owned === 'owned' ? 'Owned only' : 'Not owned yet' });
+    if (state.set !== 'all') {
+      const set = sets.find((s) => s.id === state.set);
+      items.push({ kind: 'set', value: '', label: set ? (set.englishName || set.name) : state.set });
+    }
+    box.innerHTML = items.map((item) => `<span class="active-filter">${esc(item.label)}<button type="button" data-remove-filter="${item.kind}" data-remove-value="${esc(item.value)}" aria-label="Remove ${esc(item.label)} filter">×</button></span>`).join('');
+    box.classList.toggle('hidden', items.length === 0);
+  }
+
+  function clearAllFilters() {
+    state.q = '';
+    state.species = 'all';
+    state.languages = new Set();
+    state.form = 'all';
+    state.rarity = 'all';
+    state.finish = 'all';
+    state.owned = 'all';
+    state.set = 'all';
+    state.visibleLimit = PAGE_SIZE;
+    syncFilterUI();
+    renderGallery();
+    writeURL();
+  }
+
+  // ------------------------------------------------------------------
+  // Rendering: gallery tiles
+  // ------------------------------------------------------------------
+  function cardTileHTML(card) {
+    const owned = ownedVariantCount(card);
+    const anyOwned = owned > 0;
+    const defaultVariant = card.variants.find((v) => v.default) || card.variants.find((v) => v.id === card.defaultVariant) || card.variants[0];
+    const defaultOwned = !!(defaultVariant && state.ownedMap[defaultVariant.key]);
+    const setLabel = card.set.englishName || card.set.name;
+    const formTag = card.formGroup !== 'base'
+      ? `<span class="mini-tag ${esc(card.formGroup)}">${esc(formLabelFor(card))}</span>`
+      : '';
+    const nameEn = card.name !== card.englishName
+      ? `<span class="tile-name-en">${esc(card.englishName)}</span>`
+      : '';
+    const finishTags = card.finishSummary.slice(0, 2).map((f) => `<span class="mini-tag">${esc(f)}</span>`).join('');
+    const img = card.displayImage
+      ? imageTag(card.displayImage, { alt: `${card.name} — ${setLabel} ${card.number.printed || ''}`, width: 480, sizes: '(max-width: 620px) 45vw, 220px' })
+      : '';
+    return `<article class="card-tile${anyOwned ? ' is-owned' : ''}" data-card-key="${esc(card.key)}">
+      <button type="button" class="tile-open" data-open-card="${esc(card.key)}" aria-label="Open ${esc(card.name)} from ${esc(setLabel)}">
+        <span class="card-art">
+          ${img}
+          <span class="lang-badge" title="${esc(card.languageName)}">${esc(card.languageFlag)}</span>
+          ${owned ? `<span class="owned-badge">✓ ${owned}/${card.variantCount}</span>` : ''}
+          <span class="card-count-badge">${plural(card.variantCount, 'variant', 'variants')}</span>
+        </span>
+        <span class="tile-meta">
+          <span class="tile-name">${esc(card.name)}</span>
+          ${nameEn}
+          <span class="tile-set">${esc(setLabel)} · ${esc(card.number.printed || card.number.short || '—')}</span>
+          <span class="tile-tags">
+            <span class="mini-tag">${esc(card.rarityLabel || card.rarity || 'No rarity mark')}</span>
+            ${formTag}
+            ${finishTags}
+          </span>
+        </span>
+      </button>
+      <button type="button" class="tile-own${defaultOwned ? ' is-on' : ''}" data-quick-own="${esc(card.key)}" aria-pressed="${defaultOwned ? 'true' : 'false'}" aria-label="Mark the default printing of ${esc(card.name)} owned" title="Mark the default printing owned">✓</button>
+    </article>`;
+  }
+
+  function renderGallery() {
+    const grid = $('#cardGrid');
+    const resultCount = $('#resultCount');
+    const loadWrap = $('#loadMoreWrap');
+    const loadBtn = $('#loadMoreBtn');
+    const loadHint = $('#loadMoreHint');
+    const toggleOwnedBtn = $('#toggleOwnedViewBtn');
+    if (!grid) return;
+
+    if (!cards.length) return;
+    const filtered = filterCards();
+    const total = filtered.length;
+    const visible = filtered.slice(0, state.visibleLimit);
+    const hasFilters = !!(state.q || state.species !== 'all' || state.languages.size || state.form !== 'all' || state.rarity !== 'all' || state.finish !== 'all' || state.owned !== 'all' || state.set !== 'all');
+
+    resultCount.innerHTML = total
+      ? `<strong>${total}</strong> ${total === 1 ? 'card' : 'cards'}${hasFilters ? ' match your filters' : ' in the archive'}${total > visible.length ? ` · showing ${visible.length}` : ''}`
+      : 'No cards match your filters';
+
+    if (toggleOwnedBtn) {
+      if (state.owned === 'all') {
+        toggleOwnedBtn.hidden = false;
+        toggleOwnedBtn.textContent = 'Show owned only';
+      } else if (state.owned === 'owned') {
+        toggleOwnedBtn.hidden = false;
+        toggleOwnedBtn.textContent = 'Show all cards';
+      } else {
+        toggleOwnedBtn.hidden = false;
+        toggleOwnedBtn.textContent = 'Show owned only';
+      }
+    }
+
+    if (!total) {
+      grid.innerHTML = `<div class="empty-state"><strong>No slime found</strong>Try a different search or clear some filters.<br><button type="button" class="btn primary small" data-clear-filters style="margin-top:14px">Clear all filters</button></div>`;
+      loadWrap.classList.add('is-hidden');
+      return;
+    }
+
+    grid.innerHTML = visible.map(cardTileHTML).join('');
+    const remaining = total - visible.length;
+    loadWrap.classList.toggle('is-hidden', remaining <= 0);
+    if (remaining > 0) {
+      loadBtn.textContent = `Show more cards (+${Math.min(PAGE_SIZE, remaining)})`;
+      loadHint.textContent = `${visible.length} of ${total} shown`;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Rendering: artworks
+  // ------------------------------------------------------------------
+  function flagPill(lang) {
+    if (!lang) return '';
+    return `<span class="flag-pill" title="${esc(lang.name)}">${esc(lang.flag)}</span>`;
+  }
+
+  function renderArtworks() {
+    const grid = $('#artworkGrid');
+    if (!grid) return;
+    const list = filterArtworks();
+    if (!list.length) {
+      grid.innerHTML = `<div class="empty-state"><strong>No artworks found</strong>Try another search.</div>`;
+      return;
+    }
+    const formLabels = new Map(meta.formGroups.map((f) => [f.value, f.label]));
+    grid.innerHTML = list.map((artwork) => {
+      const langs = artwork.languages.map((code) => languagesByCode.get(code)).filter(Boolean);
+      const flags = langs.slice(0, 6).map(flagPill).join('');
+      const extra = langs.length > 6 ? `<span class="more-flags">+${langs.length - 6} more</span>` : '';
+      const cover = artwork.cover
+        ? imageTag(artwork.cover, { alt: `${artwork.title} artwork`, width: 480, sizes: '(max-width: 620px) 45vw, 260px' })
+        : '';
+      return `<button type="button" class="artwork-card" data-open-artwork="${esc(artwork.id)}" aria-label="Open artwork ${esc(artwork.title)} — ${plural(artwork.cardCount, 'printing', 'printings')}">
+        <span class="artwork-cover">
+          ${cover}
+          <span class="artwork-count">${plural(artwork.cardCount, 'printing', 'printings')}</span>
+        </span>
+        <span class="artwork-meta">
+          <span class="artwork-title">${esc(artwork.title)}</span>
+          <span class="artwork-sub">${esc(formLabels.get(artwork.formGroup) || artwork.formGroup)} · ${plural(artwork.languageCount, 'language', 'languages')} · first ${esc(artwork.firstYear || '—')}</span>
+          <span class="artwork-flags">${flags}${extra}</span>
+        </span>
+      </button>`;
+    }).join('');
+  }
+
+  function renderArtworkModal(preserveScroll = false) {
+    const panel = $('#artworkModal .modal-panel');
+    const content = $('#artworkModalContent');
+    if (!panel || !content) return;
+    const artwork = artworks.find((a) => a.id === state.activeArtworkId);
+    if (!artwork) return;
+    const scrollTop = panel.scrollTop;
+    const groupCards = artwork.cardKeys.map((key) => cardsByKey.get(key)).filter(Boolean)
+      .sort((a, b) => (a.languageOrder - b.languageOrder) || (a.released.sort || '').localeCompare(b.released.sort || '') || a.key.localeCompare(b.key));
+    const langs = artwork.languages.map((code) => languagesByCode.get(code)).filter(Boolean);
+    const cover = artwork.cover ? imageTag(artwork.cover, { alt: `${artwork.title} artwork`, width: 480, sizes: '150px' }) : '';
+    const printings = groupCards.map((card) => {
+      const owned = ownedVariantCount(card);
+      return `<button type="button" class="printing-card${owned ? ' is-owned' : ''}" data-open-card="${esc(card.key)}" aria-label="Open ${esc(card.name)} — ${esc(card.languageName)} ${esc(card.number.printed || '')}">
+        ${card.displayImage ? imageTag(card.displayImage, { alt: `${card.name} — ${card.set.englishName || card.set.name}`, width: 240, sizes: '160px' }) : ''}
+        <span class="printing-name">${esc(card.name)}</span>
+        <span class="printing-sub">${esc(card.languageFlag)} · ${esc(card.set.englishName || card.set.name)} · ${esc(card.number.printed || card.number.short || '')}</span>
+        ${owned ? `<span class="printing-owned">✓ ${owned}/${card.variantCount} owned</span>` : ''}
+      </button>`;
+    }).join('');
+    content.innerHTML = `
+      <div class="artwork-modal-head">
+        <div class="artwork-modal-cover">${cover}</div>
+        <div>
+          <p class="eyebrow">Artwork index · ${artwork.kind === 'painting' ? 'shared painting' : 'unique card'}</p>
+          <h2 id="artworkModalTitle">${esc(artwork.title)}</h2>
+          <p>${plural(artwork.cardCount, 'printing', 'printings')} across ${plural(artwork.languageCount, 'language', 'languages')} · first seen ${esc(artwork.firstYear || '—')}</p>
+          <div class="artwork-modal-flags">${langs.map(flagPill).join('')}</div>
+          <p class="fine-print">Open any printing below to see its variants, set details and collection checkboxes. The same artwork may be reused on a card with different game text or a later reprint.</p>
+        </div>
+      </div>
+      <div class="artwork-printings">${printings}</div>`;
+    if (preserveScroll) panel.scrollTop = scrollTop;
+  }
+
+  // ------------------------------------------------------------------
+  // Rendering: card modal
+  // ------------------------------------------------------------------
+  function renderCardModal(preserveScroll = false) {
+    const panel = $('#cardModal .modal-panel');
+    const content = $('#cardModalContent');
+    if (!panel || !content) return;
+    const card = cardsByKey.get(state.activeCardKey);
+    if (!card) return;
+    const scrollTop = panel.scrollTop;
+
+    let selected = card.variants.find((v) => v.key === state.selectedVariantKey)
+      || card.variants.find((v) => v.id === card.defaultVariant)
+      || card.variants.find((v) => v.default)
+      || card.variants[0];
+    if (!selected) return;
+    state.selectedVariantKey = selected.key;
+
+    const setLabel = card.set.name !== card.set.englishName
+      ? `${card.set.name} <span class="cell-sub">(${esc(card.set.englishName)})</span>`
+      : esc(card.set.name);
+    const variantChips = unique([
+      selected.finishLabel,
+      selected.editionLabel,
+      selected.roleLabel,
+      selected.stampLabel,
+      selected.serialCode ? `Serial ${selected.serialCode}` : null,
+      selected.eReaderStrip ? 'e-Reader strip' : null,
+    ]).map((chip) => `<span class="variant-chip">${esc(chip)}</span>`).join('');
+    const distributions = selected.distributions && selected.distributions.length
+      ? `<span class="variant-dist">Distribution: ${esc(selected.distributions.map((d) => d.name || d.id).join(', '))}</span>`
+      : '';
+
+    const imageNoteParts = [];
+    if (selected.imageIsFallback) {
+      imageNoteParts.push(card.displayImageSource === 'artwork'
+        ? 'No photo of this printing is on CardCorpus yet — showing the same artwork from another printing.'
+        : 'No photo of this variant is on CardCorpus yet — showing another printing’s photo.');
+    }
+    if (selected.imageOf && selected.imageOf !== selected.id) {
+      imageNoteParts.push('CardCorpus uses another variant’s photo for this picture.');
+    }
+    const watermark = selected.watermark || card.watermark;
+    if (watermark) imageNoteParts.push(`This picture carries the watermark “${watermark}”.`);
+    const imageNote = imageNoteParts.length
+      ? `<p class="image-note is-warning">${esc(imageNoteParts.join(' '))}</p>`
+      : `<p class="image-note">Picture from CardCorpus · ${esc(selected.name)}${selected.finishLabel ? ` · ${esc(selected.finishLabel)}` : ''}</p>`;
+
+    const thumbnails = card.variants.map((v) => {
+      const owned = isVariantOwned(v.key);
+      return `<button type="button" class="variant-thumb${v.key === selected.key ? ' is-active' : ''}${owned ? ' is-owned' : ''}" data-select-variant="${esc(v.key)}" title="${esc(v.name)}${v.finishLabel ? ` · ${esc(v.finishLabel)}` : ''}${owned ? ' · owned' : ''}" aria-label="Show ${esc(v.name)} variant">
+        ${v.image ? imageTag(v.image, { alt: `${card.name} — ${v.name}`, width: 240, sizes: '58px' }) : ''}
+        <span>${esc(v.name)}</span>
+      </button>`;
+    }).join('');
+
+    const variantRows = card.variants.map((v) => {
+      const owned = isVariantOwned(v.key);
+      const chips = unique([v.finishLabel, v.editionLabel, v.roleLabel, v.stampLabel, v.serialCode ? `Serial ${v.serialCode}` : null]).map((chip) => `<span class="variant-chip">${esc(chip)}</span>`).join('');
+      const dist = v.distributions && v.distributions.length
+        ? `<span class="variant-dist">Distribution: ${esc(v.distributions.map((d) => d.name || d.id).join(', '))}</span>`
+        : '';
+      return `<div class="variant-row${v.key === selected.key ? ' is-selected' : ''}${owned ? ' is-owned' : ''}">
+        <input type="checkbox" class="variant-check" data-variant-check="${esc(v.key)}" ${owned ? 'checked' : ''} aria-label="Mark ${esc(v.name)} variant as owned">
+        <button type="button" class="variant-pick" data-select-variant="${esc(v.key)}" aria-label="Show ${esc(v.name)} variant details">
+          <span class="variant-pick-thumb">${v.image ? imageTag(v.image, { alt: '', width: 240, sizes: '48px' }) : ''}</span>
+          <span class="variant-pick-text">
+            <span class="variant-title">${esc(v.name)}${v.default ? '<span class="default-tag">default</span>' : ''}</span>
+            <span class="variant-chips">${chips}</span>
+            ${v.tell ? `<span class="variant-tell">${esc(v.tell)}</span>` : ''}
+            ${v.description ? `<span class="variant-desc">${esc(v.description)}</span>` : ''}
+            ${dist}
+          </span>
+        </button>
+      </div>`;
+    }).join('');
+
+    const xlsxNotes = card.xlsxNotes && card.xlsxNotes.length
+      ? `<section class="detail-section"><h3>From your starter spreadsheet</h3><div class="xlsx-notes">${card.xlsxNotes.map((note) => {
+          const bits = [];
+          if (note.englishSet || note.englishNo) bits.push(`English: ${note.englishSet || '—'}${note.englishNo ? ` · ${note.englishNo}` : ''}`);
+          if (note.japaneseSet || note.japaneseNo) bits.push(`Japanese: ${note.japaneseSet || '—'}${note.japaneseNo ? ` · ${note.japaneseNo}` : ''}`);
+          const ref = note.reference && /^https?:\/\//i.test(note.reference)
+            ? `<a href="${esc(note.reference)}" target="_blank" rel="noopener">Reference ↗</a>`
+            : '';
+          return `<div class="note-box">
+            <strong>Starter checklist row #${note.rowNumber} · ${esc(note.cardName)}</strong>
+            ${bits.length ? `<p>${esc(bits.join('  ·  '))}</p>` : ''}
+            ${note.notes ? `<p>${esc(note.notes)}</p>` : ''}
+            ${note.conditionNotes ? `<p>Condition / variant notes: ${esc(note.conditionNotes)}</p>` : ''}
+            ${ref}
+          </div>`;
+        }).join('')}</div></section>`
+      : '';
+
+    const artwork = artworks.find((a) => a.id === card.artworkId);
+    const sameArtCards = (artwork ? artwork.cardKeys.map((key) => cardsByKey.get(key)).filter(Boolean) : [card])
+      .sort((a, b) => (a.languageOrder - b.languageOrder) || (a.released.sort || '').localeCompare(b.released.sort || '') || a.key.localeCompare(b.key));
+    const sameArt = sameArtCards.map((c) => `<button type="button" class="same-art-item${c.key === card.key ? ' is-current' : ''}" data-open-card="${esc(c.key)}" title="${esc(c.name)} — ${esc(c.set.name)}">
+      ${c.displayImage ? imageTag(c.displayImage, { alt: `${c.name} — ${c.languageName}`, width: 240, sizes: '92px' }) : ''}
+      <span class="same-art-lang" title="${esc(c.languageName)}">${esc(c.languageFlag)}</span>
+      <span>${esc(c.set.englishName || c.set.name)} · ${esc(c.number.printed || c.number.short || '')}</span>
+    </button>`).join('');
+
+    const owned = ownedVariantCount(card);
+    const allOwned = owned === card.variantCount;
+    const selectedOwned = isVariantOwned(selected.key);
+    const formName = card.formNames.length ? card.formNames.join(' / ') : card.speciesName;
+    const artists = card.artists && card.artists.length ? card.artists.join(', ') : (card.credit || '—');
+    const setJsonUrl = `https://pokemon.cardcorpus.com/v1/sets/${card.set.id}.json`;
+
+    content.innerHTML = `
+      <div class="detail-grid">
+        <div class="detail-visual">
+          <div class="detail-art">
+            ${selected.image ? imageTag(selected.image, { alt: `${card.name} — ${selected.name} variant (${card.languageName})`, width: 960, sizes: '(max-width: 860px) 80vw, 360px', eager: true }) : ''}
+          </div>
+          <div class="variant-thumbs" role="group" aria-label="Card variants">${thumbnails}</div>
+          ${imageNote}
+        </div>
+        <div class="detail-info">
+          <div class="detail-eyebrow">
+            <span>${esc(card.languageFlag)} ${esc(card.languageName)}</span>
+            <span>·</span>
+            <span>${esc(card.set.name)}${card.set.name !== card.set.englishName ? ` (${esc(card.set.englishName)})` : ''}</span>
+            <span>·</span>
+            <span>${esc(card.set.era || '')}</span>
+          </div>
+          <h2 id="modalTitle">${esc(card.name)}${card.name !== card.englishName ? `<span class="english-name">${esc(card.englishName)}</span>` : ''}</h2>
+          <div class="detail-badges">
+            <span class="detail-badge">${esc(card.number.printed || card.number.short || '—')}</span>
+            <span class="detail-badge">${esc(card.rarityLabel || card.rarity || 'No rarity mark')}</span>
+            ${card.formGroup !== 'base' ? `<span class="detail-badge">${esc(card.formGroup === 'alolan' ? 'Alolan form' : 'Base + Alolan')}</span>` : ''}
+            <span class="detail-badge">${plural(card.variantCount, 'variant', 'variants')}</span>
+            <span class="detail-badge${owned ? ' owned' : ''}">${owned ? `✓ ${owned}/${card.variantCount} owned` : 'Not owned yet'}</span>
+          </div>
+          <dl class="detail-facts">
+            <div><dt>Released</dt><dd>${esc(formatDate(card.released.date))}</dd></div>
+            <div><dt>Set / product</dt><dd>${setLabel}</dd></div>
+            <div><dt>Card number</dt><dd>${esc(card.number.printed || card.number.short || '—')}</dd></div>
+            <div><dt>Rarity</dt><dd>${esc(card.rarityLabel || card.rarity || 'No rarity mark')}</dd></div>
+            <div><dt>Artist${card.artists.length > 1 ? 's' : ''}</dt><dd>${esc(artists)}</dd></div>
+            <div><dt>Species / form</dt><dd>${esc(formName)}</dd></div>
+            <div><dt>Set type</dt><dd>${esc(card.set.typeLabel || card.set.type || '—')}${card.set.code ? ` · ${esc(card.set.code)}` : ''}</dd></div>
+            <div><dt>Artwork</dt><dd>${esc(card.artworkTitle)} · ${plural(card.artworkCardCount, 'printing', 'printings')} · ${plural(card.artworkLanguageCount, 'language', 'languages')}</dd></div>
+          </dl>
+          <div class="detail-actions">
+            <button type="button" class="btn ${selectedOwned ? 'subtle' : 'primary'} small" data-toggle-variant="${esc(selected.key)}">${selectedOwned ? 'Remove selected variant' : 'Mark selected variant owned'}</button>
+            <button type="button" class="btn subtle small" data-own-all="${esc(card.key)}" ${allOwned ? 'disabled' : ''}>Own all variants</button>
+            <button type="button" class="btn subtle small" data-clear-card="${esc(card.key)}" ${owned ? '' : 'disabled'}>Clear card</button>
+            <a class="btn subtle small" href="${esc(setJsonUrl)}" target="_blank" rel="noopener">Set JSON on CardCorpus ↗</a>
+          </div>
+
+          <section class="detail-section">
+            <h3>Printings &amp; variants <span class="section-count">${plural(card.variantCount, 'variant', 'variants')}</span></h3>
+            <div class="variant-list">${variantRows}</div>
+          </section>
+
+          ${xlsxNotes}
+
+          <section class="detail-section">
+            <h3>Same artwork <span class="section-count">${plural(card.artworkCardCount, 'printing', 'printings')} · ${plural(card.artworkLanguageCount, 'language', 'languages')}</span></h3>
+            <div class="same-art-strip">${sameArt}</div>
+          </section>
+        </div>
+      </div>`;
+    if (preserveScroll) panel.scrollTop = scrollTop;
+  }
+
+  // ------------------------------------------------------------------
+  // Rendering: checklist
+  // ------------------------------------------------------------------
+  function renderChecklist() {
+    const tbody = $('#checklistBody');
+    const summary = $('#checklistSummary');
+    if (!tbody) return;
+    let matchedCount = 0;
+    let startedCount = 0;
+    let ownedVariantTotal = 0;
+
+    const rows = checklist.map((row) => {
+      const card = row.matchedKey ? cardsByKey.get(row.matchedKey) : null;
+      if (card) matchedCount += 1;
+      const owned = card ? ownedVariantCount(card) : 0;
+      if (owned > 0) startedCount += 1;
+      ownedVariantTotal += owned;
+      const checked = owned > 0;
+      const temp = card ? imageTag(card.displayImage, { alt: '', width: 240, sizes: '48px' }) : '';
+      // The raw set/no values are rendered in separate columns below.
+      const ref = row.reference && /^https?:\/\//i.test(row.reference)
+        ? `<div class="cell-sub"><a href="${esc(row.reference)}" target="_blank" rel="noopener">Reference ↗</a></div>`
+        : '';
+      const noteBits = [
+        row.notes ? `<div>${esc(row.notes)}</div>` : '',
+        row.conditionNotes ? `<div class="cell-sub">Condition / variant: ${esc(row.conditionNotes)}</div>` : '',
+        ref,
+      ].join('');
+      const matchedCell = card
+        ? `<button type="button" class="matched-btn" data-open-card="${esc(card.key)}">
+            <strong>${esc(card.name)}</strong>
+            <span>${esc(card.languageFlag)} · ${esc(card.set.englishName || card.set.name)} · ${esc(card.number.printed || card.number.short || '')}</span>
+            ${owned ? `<span class="owned-count-inline">✓ ${owned}/${card.variantCount} variants owned</span>` : ''}
+          </button>`
+        : `<span class="matched-missing">Not matched</span>`;
+      return `<tr${checked ? ' class="is-owned-row"' : ''}>
+        <td class="chk-cell"><input type="checkbox" data-checklist-toggle="${esc(row.matchedKey || '')}" ${checked ? 'checked' : ''} ${card ? '' : 'disabled'} aria-label="Mark checklist row ${row.rowNumber} (${esc(row.cardName)}) as owned" title="Reflects your collection tracker. Checking marks the default printing owned; clearing removes all variants of this card."></td>
+        <td class="row-num">${row.rowNumber}</td>
+        <td><div class="card-cell"><span class="table-thumb">${temp}</span><span class="cell-sub">${card ? esc(card.name) : '—'}</span></div></td>
+        <td><span class="cell-strong">${esc(row.pokemon)} · ${esc(row.cardName)}</span><div class="cell-sub">${row.matchedLanguage ? `${esc(row.matchedLanguage)} printing` : ''}</div></td>
+        <td><span class="cell-strong">${esc(row.englishSet || '—')}</span><div class="cell-sub">${esc(row.englishNo || '')}</div></td>
+        <td><span class="cell-strong">${esc(row.japaneseSet || '—')}</span><div class="cell-sub">${esc(row.japaneseNo || '')}</div></td>
+        <td class="note-cell">${noteBits || '—'}</td>
+        <td>${matchedCell}</td>
+      </tr>`;
+    }).join('');
+    tbody.innerHTML = rows;
+
+    if (summary) {
+      summary.innerHTML = `
+        <span class="summary-pill"><strong>${checklist.length}</strong> starter rows</span>
+        <span class="summary-pill"><strong>${matchedCount}</strong> matched to CardCorpus</span>
+        <span class="summary-pill"><strong>${startedCount}</strong> checklist cards started</span>
+        <span class="summary-pill"><strong>${ownedVariantTotal}</strong> variants owned across those cards</span>`;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Rendering: guide
+  // ------------------------------------------------------------------
+  function renderGuide() {
+    // Coverage table
+    const coverage = $('#coverageTable');
+    if (coverage) {
+      const rows = meta.guide.languageCoverage || [];
+      const headers = ['Language', 'Code', 'Spreadsheet Grimer', 'Spreadsheet Muk', 'CardCorpus cards', 'CardCorpus variants'];
+      let totalXG = 0;
+      let totalXM = 0;
+      let totalLive = 0;
+      let totalLiveVariants = 0;
+      const body = rows.map((row) => {
+        const code = row.Code || '';
+        const liveCode = XLSX_CODE_MAP[code] || code.toLowerCase();
+        const live = languagesByCode.get(liveCode);
+        const g = Number(row['Grimer catalogued printings']) || 0;
+        const m = Number(row['Muk catalogued printings']) || 0;
+        totalXG += g;
+        totalXM += m;
+        const liveCards = live ? live.cardCount : 0;
+        const liveVariants = live ? live.variantCount : 0;
+        totalLive += liveCards;
+        totalLiveVariants += liveVariants;
+        return `<tr>
+          <td><strong>${esc(row.Language)}</strong></td>
+          <td><span class="code-chip">${esc(code)}</span></td>
+          <td>${g}</td>
+          <td>${m}</td>
+          <td>${liveCards}</td>
+          <td>${liveVariants}</td>
+        </tr>`;
+      }).join('');
+      coverage.innerHTML = `<thead><tr>${headers.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead>
+        <tbody>${body}</tbody>
+        <tfoot><tr><td><strong>Total</strong></td><td></td><td><strong>${totalXG}</strong></td><td><strong>${totalXM}</strong></td><td><strong>${totalLive}</strong></td><td><strong>${totalLiveVariants}</strong></td></tr></tfoot>`;
+      const note = $('#coverageNote');
+      if (note) {
+        note.textContent = `The spreadsheet's census listed 506 PokéNomad printings (${totalXG} Grimer + ${totalXM} Muk). The live CardCorpus catalogue used by this archive currently has ${totalLive} unique cards and ${totalLiveVariants} variants in those same 14 languages, after removing duplicate entries for cards that show both Muk and Alolan Muk. CardCorpus treats finishes, editions and stamps as variants of a card rather than separate cards.`;
+      }
+    }
+
+    // Foil guide table
+    const foil = $('#foilTable');
+    if (foil && meta.guide.foilGuide && meta.guide.foilGuide.length) {
+      const headers = Object.keys(meta.guide.foilGuide[0]);
+      foil.innerHTML = `<thead><tr>${headers.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>` +
+        meta.guide.foilGuide.map((row) => `<tr>${headers.map((h) => `<td>${esc(row[h] || '—')}</td>`).join('')}</tr>`).join('') + '</tbody>';
+    }
+
+    // Read me table
+    const readme = $('#readmeTable');
+    if (readme && meta.guide.readme && meta.guide.readme.length) {
+      const headers = Object.keys(meta.guide.readme[0]);
+      readme.innerHTML = `<thead><tr>${headers.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>` +
+        meta.guide.readme.map((row) => `<tr>${headers.map((h) => `<td>${esc(row[h] || '—')}</td>`).join('')}</tr>`).join('') + '</tbody>';
+    }
+
+    const credits = $('#creditsBody');
+    if (credits) {
+      credits.innerHTML = `
+        <p><strong>Card data:</strong> <a href="${esc(meta.source.url)}" target="_blank" rel="noopener">CardCorpus (cardcorpus.com)</a>, an open Pokémon TCG dataset published as static JSON with no key. Licensed <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
+        <p><strong>Card artwork:</strong> served from CardCorpus's image mirror (<code>img.cardcorpus.com</code>) at 240, 480 and 960 px AVIF. Pokémon names and card pictures belong to their respective owners; the CC BY 4.0 licence covers the compiled data, not the artwork.</p>
+        <p><strong>This archive:</strong> ${meta.stats.cardCount} unique card printings, ${meta.stats.variantCount} variants and ${meta.stats.artworkCount} artworks across ${meta.stats.languageCount} languages, built from ${meta.stats.setCount} sets and products. Data generated ${esc(meta.generated)}.</p>
+        <p><strong>Sources:</strong></p>
+        <ul class="credits-list">
+          <li><a href="${esc(meta.source.api)}" target="_blank" rel="noopener">pokemon.cardcorpus.com/v1/</a> — open JSON API</li>
+          <li><a href="https://www.cardcorpus.com/explore" target="_blank" rel="noopener">CardCorpus Explore</a> — browse the same data on CardCorpus</li>
+          <li><a href="https://www.cardcorpus.com/docs" target="_blank" rel="noopener">CardCorpus docs</a> — schemas and field reference</li>
+          <li><a href="https://bulbapedia.bulbagarden.net/wiki/Grimer_(TCG)" target="_blank" rel="noopener">Bulbapedia: Grimer (TCG)</a> and <a href="https://bulbapedia.bulbagarden.net/wiki/Muk_(TCG)" target="_blank" rel="noopener">Muk (TCG)</a></li>
+        </ul>
+        <p><strong>Collection data:</strong> your owned checkboxes are stored only in this browser's <code>localStorage</code>. Nothing is uploaded. Use Export in the collection manager to back them up as JSON.</p>
+        <p>Fan-made and not affiliated with Nintendo, Creatures Inc., GAME FREAK inc. or The Pokémon Company.</p>`;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Rendering: collection modal
+  // ------------------------------------------------------------------
+  function breakdownRow(label, subset) {
+    const total = subset.reduce((n, c) => n + c.variantCount, 0);
+    const owned = subset.reduce((n, c) => n + ownedVariantCount(c), 0);
+    const pct = total ? Math.round((owned / total) * 100) : 0;
+    return `<div class="breakdown-row">
+      <span class="breakdown-label">${esc(label)}</span>
+      <span class="breakdown-track"><span style="width:${pct}%"></span></span>
+      <span class="breakdown-value">${owned}/${total}</span>
+    </div>`;
+  }
+
+  function renderCollectionModal() {
+    const content = $('#collectionModalContent');
+    if (!content) return;
+    const totalVariants = meta.stats.variantCount;
+    const totalCards = meta.stats.cardCount;
+    const ownedVariants = Object.keys(state.ownedMap).length;
+    const ownedCards = cards.filter(isCardOwned).length;
+    const pct = totalVariants ? (ownedVariants / totalVariants) * 100 : 0;
+    const pctLabel = ownedVariants === 0 ? '0' : (pct < 10 ? pct.toFixed(1) : String(Math.round(pct)));
+
+    const grimerCards = cards.filter((c) => c.dex === 88);
+    const mukCards = cards.filter((c) => c.dex === 89);
+    const formRows = meta.formGroups.map((fg) => breakdownRow(fg.label, cards.filter((c) => c.formGroup === fg.value))).join('');
+    const languageRows = meta.languages.filter((l) => l.cardCount > 0).map((lang) => breakdownRow(`${lang.flag} ${lang.name}`, cards.filter((c) => c.language === lang.code))).join('');
+
+    content.innerHTML = `
+      <h2 id="collectionModalTitle">Your collection</h2>
+      <p class="muted">Tracked privately in this browser. Checkboxes live on every variant in the card detail view.</p>
+      <div class="collection-overview">
+        <div class="collection-stat"><span>Variants owned</span><strong>${ownedVariants}</strong><small>of ${totalVariants}</small></div>
+        <div class="collection-stat"><span>Cards started</span><strong>${ownedCards}</strong><small>of ${totalCards}</small></div>
+        <div class="collection-stat"><span>Completion</span><strong>${pctLabel}%</strong><small>by variants</small></div>
+        <div class="collection-stat"><span>Remaining</span><strong>${totalVariants - ownedVariants}</strong><small>variants to find</small></div>
+      </div>
+      <div class="collection-progress-big"><span style="width:${pct}%"></span></div>
+      <h3 style="margin:0 0 9px;font-size:15px">By species &amp; form</h3>
+      <div class="breakdown-list">
+        ${breakdownRow('Grimer', grimerCards)}
+        ${breakdownRow('Muk', mukCards)}
+        ${formRows}
+      </div>
+      <h3 style="margin:0 0 9px;font-size:15px">By language</h3>
+      <div class="breakdown-list">${languageRows}</div>
+      <div class="collection-actions">
+        <button type="button" class="btn primary small" id="collectionExportBtn">Export JSON</button>
+        <button type="button" class="btn subtle small" id="collectionImportBtn">Import JSON</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn danger small" id="collectionResetBtn">Clear collection</button>
+      </div>
+      <p class="collection-note">Export creates a backup file listing every owned variant id. Import replaces the current collection with the valid ids in that file. Collection data is never sent anywhere; the rest of the site only needs the static CardCorpus JSON in <code>data/</code>.</p>`;
+
+    const exportBtn = $('#collectionExportBtn');
+    if (exportBtn) exportBtn.addEventListener('click', exportCollection);
+    const importBtn = $('#collectionImportBtn');
+    if (importBtn) importBtn.addEventListener('click', () => $('#importFileInput')?.click());
+    const resetBtn = $('#collectionResetBtn');
+    if (resetBtn) resetBtn.addEventListener('click', resetCollection);
+  }
+
+  // ------------------------------------------------------------------
+  // View switching and modal open/close
+  // ------------------------------------------------------------------
+  function updateBodyModalState() {
+    const open = !$('#cardModal').classList.contains('hidden')
+      || !$('#artworkModal').classList.contains('hidden')
+      || !$('#collectionModal').classList.contains('hidden');
+    document.body.classList.toggle('modal-open', open);
+  }
+
+  function showModal(modal) {
+    if (modal.classList.contains('hidden')) {
+      lastFocused = document.activeElement;
+      modal.classList.remove('hidden');
+      updateBodyModalState();
+      const closeBtn = modal.querySelector('.modal-close');
+      if (closeBtn) closeBtn.focus({ preventScroll: true });
+    }
+  }
+
+  function hideModal(modal) {
+    if (modal.classList.contains('hidden')) return;
+    modal.classList.add('hidden');
+    updateBodyModalState();
+    if (lastFocused && lastFocused.isConnected && !document.body.classList.contains('modal-open')) {
+      try { lastFocused.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function openCardModal(cardKey, opts = {}) {
+    const card = cardsByKey.get(cardKey);
+    if (!card) return;
+    if (state.activeCardKey !== cardKey) {
+      state.activeCardKey = cardKey;
+      const defaultVariant = card.variants.find((v) => v.default) || card.variants.find((v) => v.id === card.defaultVariant) || card.variants[0];
+      state.selectedVariantKey = defaultVariant ? defaultVariant.key : null;
+    }
+    const modal = $('#cardModal');
+    showModal(modal);
+    renderCardModal(false);
+    if (opts.resetScroll !== false) {
+      const panel = modal.querySelector('.modal-panel');
+      if (panel) panel.scrollTop = 0;
+    }
+    if (!opts.skipURL) writeURL();
+  }
+
+  function closeCardModal(opts = {}) {
+    hideModal($('#cardModal'));
+    state.activeCardKey = null;
+    state.selectedVariantKey = null;
+    if (!opts.skipURL) writeURL();
+  }
+
+  function openArtworkModal(artworkId, opts = {}) {
+    const artwork = artworks.find((a) => a.id === artworkId);
+    if (!artwork) return;
+    state.activeArtworkId = artworkId;
+    showModal($('#artworkModal'));
+    renderArtworkModal(false);
+    if (!opts.skipURL) writeURL();
+  }
+
+  function closeArtworkModal(opts = {}) {
+    hideModal($('#artworkModal'));
+    state.activeArtworkId = null;
+    if (!opts.skipURL) writeURL();
+  }
+
+  function openCollectionModal() {
+    showModal($('#collectionModal'));
+    renderCollectionModal();
+  }
+
+  function closeCollectionModal() {
+    hideModal($('#collectionModal'));
+  }
+
+  function closeAllModals(opts = {}) {
+    ['#cardModal', '#artworkModal', '#collectionModal'].forEach((sel) => hideModal($(sel)));
+    state.activeCardKey = null;
+    state.selectedVariantKey = null;
+    state.activeArtworkId = null;
+    if (!opts.skipURL) writeURL();
+  }
+
+  function refreshOpenModals() {
+    if (!$('#cardModal').classList.contains('hidden')) renderCardModal(true);
+    if (!$('#artworkModal').classList.contains('hidden')) renderArtworkModal(true);
+    if (!$('#collectionModal').classList.contains('hidden')) renderCollectionModal();
+  }
+
+  function switchView(view, opts = {}) {
+    if (!VIEWS.includes(view)) view = 'gallery';
+    const changed = state.view !== view;
+    if (changed && !opts.skipClose) closeAllModals({ skipURL: true });
+    state.view = view;
+    $$('.view').forEach((section) => {
+      section.classList.toggle('hidden', section.id !== `view-${view}`);
+    });
+    $$('.nav-btn').forEach((btn) => {
+      const active = btn.dataset.view === view;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-current', active ? 'page' : 'false');
+    });
+    renderCurrentView();
+    if (!opts.skipURL) writeURL();
+    if (!opts.skipScroll && changed) window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function renderCurrentView() {
+    if (state.view === 'gallery') renderGallery();
+    else if (state.view === 'artworks') renderArtworks();
+    else if (state.view === 'checklist') renderChecklist();
+    else if (state.view === 'guide') renderGuide();
+  }
+
+  // ------------------------------------------------------------------
+  // Event wiring
+  // ------------------------------------------------------------------
+  function bindEvents() {
+    // Header / global buttons
+    $('#themeToggle')?.addEventListener('click', toggleTheme);
+    $('#collectionBtn')?.addEventListener('click', openCollectionModal);
+    $('#stripExportBtn')?.addEventListener('click', exportCollection);
+    $('#stripImportBtn')?.addEventListener('click', () => $('#importFileInput')?.click());
+    $('#stripManageBtn')?.addEventListener('click', openCollectionModal);
+    $('#importFileInput')?.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) importCollectionFile(file);
+      e.target.value = '';
+    });
+
+    // Nav
+    $$('.nav-btn').forEach((btn) => btn.addEventListener('click', () => switchView(btn.dataset.view)));
+    $$('[data-nav-view]').forEach((el) => el.addEventListener('click', (e) => {
+      e.preventDefault();
+      switchView(el.dataset.navView);
+    }));
+    $('#heroBrowseBtn')?.addEventListener('click', () => {
+      $('#filterPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    $('#heroArtBtn')?.addEventListener('click', () => switchView('artworks'));
+
+    // Search
+    let searchTimer = null;
+    $('#searchInput')?.addEventListener('input', (e) => {
+      const value = e.target.value;
+      window.clearTimeout(searchTimer);
+      searchTimer = window.setTimeout(() => {
+        state.q = value.trim();
+        state.visibleLimit = PAGE_SIZE;
+        const clear = $('#clearSearch');
+        if (clear) clear.classList.toggle('hidden', !state.q);
+        renderActiveFilters();
+        renderGallery();
+        writeURL();
+      }, 110);
+    });
+    $('#clearSearch')?.addEventListener('click', () => {
+      state.q = '';
+      state.visibleLimit = PAGE_SIZE;
+      const input = $('#searchInput');
+      if (input) { input.value = ''; input.focus(); }
+      syncFilterUI();
+      renderGallery();
+      writeURL();
+    });
+    $('#clearFilters')?.addEventListener('click', clearAllFilters);
+    $('#sortSelect')?.addEventListener('change', (e) => {
+      state.sort = e.target.value;
+      state.visibleLimit = PAGE_SIZE;
+      renderGallery();
+      writeURL();
+    });
+
+    // Filter chips (delegated)
+    $('#speciesFilters')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-species]');
+      if (!chip) return;
+      state.species = chip.dataset.species;
+      state.visibleLimit = PAGE_SIZE;
+      syncFilterUI();
+      renderGallery();
+      writeURL();
+    });
+    $('#languageFilters')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-lang]');
+      if (!chip) return;
+      const code = chip.dataset.lang;
+      if (code === 'all') {
+        state.languages = new Set();
+      } else if (state.languages.has(code)) {
+        state.languages.delete(code);
+      } else {
+        state.languages.add(code);
+      }
+      state.visibleLimit = PAGE_SIZE;
+      syncFilterUI();
+      renderGallery();
+      writeURL();
+    });
+
+    // Selects
+    const bindSelect = (id, key) => {
+      $(id)?.addEventListener('change', (e) => {
+        state[key] = e.target.value;
+        state.visibleLimit = PAGE_SIZE;
+        syncFilterUI();
+        renderGallery();
+        writeURL();
+      });
+    };
+    bindSelect('#formSelect', 'form');
+    bindSelect('#raritySelect', 'rarity');
+    bindSelect('#finishSelect', 'finish');
+    bindSelect('#ownedSelect', 'owned');
+    bindSelect('#setSelect', 'set');
+
+    $('#toggleOwnedViewBtn')?.addEventListener('click', () => {
+      state.owned = state.owned === 'owned' ? 'all' : 'owned';
+      state.visibleLimit = PAGE_SIZE;
+      syncFilterUI();
+      renderGallery();
+      writeURL();
+    });
+
+    // Active filter remove buttons
+    $('#activeFilters')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-remove-filter]');
+      if (!btn) return;
+      const kind = btn.dataset.removeFilter;
+      const value = btn.dataset.removeValue;
+      if (kind === 'q') state.q = '';
+      else if (kind === 'species') state.species = 'all';
+      else if (kind === 'language') state.languages.delete(value);
+      else if (kind === 'form') state.form = 'all';
+      else if (kind === 'rarity') state.rarity = 'all';
+      else if (kind === 'finish') state.finish = 'all';
+      else if (kind === 'owned') state.owned = 'all';
+      else if (kind === 'set') state.set = 'all';
+      state.visibleLimit = PAGE_SIZE;
+      syncFilterUI();
+      renderGallery();
+      writeURL();
+    });
+
+    // Load more
+    $('#loadMoreBtn')?.addEventListener('click', () => {
+      state.visibleLimit += PAGE_SIZE;
+      renderGallery();
+    });
+
+    // Artwork controls
+    let artworkTimer = null;
+    $('#artworkSearch')?.addEventListener('input', (e) => {
+      const value = e.target.value;
+      window.clearTimeout(artworkTimer);
+      artworkTimer = window.setTimeout(() => {
+        state.artworkQuery = value.trim();
+        renderArtworks();
+      }, 110);
+    });
+    $('#artworkSort')?.addEventListener('change', (e) => {
+      state.artworkSort = e.target.value;
+      renderArtworks();
+    });
+
+    // Document-level clicks for modal actions and delegated buttons
+    document.addEventListener('click', (e) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+
+      const closeCard = target.closest('[data-close-card]');
+      if (closeCard) { closeCardModal(); return; }
+      const closeArtwork = target.closest('[data-close-artwork]');
+      if (closeArtwork) { closeArtworkModal(); return; }
+      const closeCollection = target.closest('[data-close-collection]');
+      if (closeCollection) { closeCollectionModal(); return; }
+
+      const clearFilters = target.closest('[data-clear-filters]');
+      if (clearFilters) { clearAllFilters(); return; }
+
+      const quickOwn = target.closest('[data-quick-own]');
+      if (quickOwn) {
+        e.preventDefault();
+        const card = cardsByKey.get(quickOwn.dataset.quickOwn);
+        toggleDefaultVariant(card);
+        return;
+      }
+
+      const openCard = target.closest('[data-open-card]');
+      if (openCard) {
+        e.preventDefault();
+        openCardModal(openCard.dataset.openCard, { resetScroll: true });
+        return;
+      }
+
+      const openArtwork = target.closest('[data-open-artwork]');
+      if (openArtwork) {
+        e.preventDefault();
+        openArtworkModal(openArtwork.dataset.openArtwork);
+        return;
+      }
+
+      const selectVariant = target.closest('[data-select-variant]');
+      if (selectVariant) {
+        e.preventDefault();
+        state.selectedVariantKey = selectVariant.dataset.selectVariant;
+        renderCardModal(true);
+        return;
+      }
+
+      const toggleVariantBtn = target.closest('button[data-toggle-variant]');
+      if (toggleVariantBtn) {
+        e.preventDefault();
+        toggleVariant(toggleVariantBtn.dataset.toggleVariant);
+        return;
+      }
+
+      const ownAll = target.closest('[data-own-all]');
+      if (ownAll) {
+        e.preventDefault();
+        markAllVariants(cardsByKey.get(ownAll.dataset.ownAll));
+        return;
+      }
+
+      const clearCard = target.closest('[data-clear-card]');
+      if (clearCard) {
+        e.preventDefault();
+        setCardOwned(cardsByKey.get(clearCard.dataset.clearCard), false);
+        return;
+      }
+    });
+
+    // Document-level change events
+    document.addEventListener('change', (e) => {
+      const target = e.target;
+      if (!(target instanceof HTMLInputElement)) return;
+      if (target.matches('[data-variant-check]')) {
+        toggleVariant(target.dataset.variantCheck, target.checked);
+      } else if (target.matches('[data-checklist-toggle]')) {
+        const card = cardsByKey.get(target.dataset.checklistToggle);
+        if (card) setCardOwned(card, target.checked);
+      }
+    });
+
+    // Keyboard
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (!$('#collectionModal').classList.contains('hidden')) closeCollectionModal();
+      else if (!$('#cardModal').classList.contains('hidden')) closeCardModal();
+      else if (!$('#artworkModal').classList.contains('hidden')) closeArtworkModal();
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Init
+  // ------------------------------------------------------------------
+  function showLoadError(err) {
+    const loading = $('#loadingState');
+    const error = $('#errorState');
+    const grid = $('#cardGrid');
+    const loadWrap = $('#loadMoreWrap');
+    if (loading) loading.classList.add('hidden');
+    if (grid) grid.innerHTML = '';
+    if (loadWrap) loadWrap.classList.add('is-hidden');
+    const resultCount = $('#resultCount');
+    if (resultCount) resultCount.textContent = 'Archive unavailable';
+    if (!error) return;
+    const localHint = window.location.protocol === 'file:'
+      ? 'You opened this file directly. Start a tiny local server from the project folder with <code>python -m http.server 8080</code> and open <code>http://localhost:8080</code>, or deploy it to Netlify.'
+      : 'Check that the <code>data/</code> folder was deployed alongside <code>index.html</code> and that your connection can reach CardCorpus image/data hosts.';
+    error.innerHTML = `<h3>Could not load the archive data</h3><p>${localHint}</p><p class="small muted">${esc(err && err.message ? err.message : '')}</p>`;
+    error.classList.remove('hidden');
+  }
+
+  async function init() {
+    initTheme();
+    bindEvents();
+
+    if (window.location.protocol === 'file:') {
+      // fetch() is blocked on file:// in most browsers; still show a clear error early.
+      showLoadError(new Error('file:// fetch is not available'));
+      return;
+    }
+
+    document.querySelectorAll('.modal').forEach((modal) => {
+      if (!modal.classList.contains('hidden')) modal.classList.add('hidden');
+    });
+
+    try {
+      const [cardsRes, metaRes, checklistRes] = await Promise.all([
+        fetch('data/cards.json'),
+        fetch('data/meta.json'),
+        fetch('data/checklist.json'),
+      ]);
+      if (!cardsRes.ok || !metaRes.ok || !checklistRes.ok) {
+        throw new Error(`Data files returned ${cardsRes.status}/${metaRes.status}/${checklistRes.status}`);
+      }
+      const [cardsData, metaData, checklistData] = await Promise.all([
+        cardsRes.json(),
+        metaRes.json(),
+        checklistRes.json(),
+      ]);
+      cards = cardsData;
+      meta = metaData;
+      checklist = checklistData;
+    } catch (err) {
+      showLoadError(err);
+      return;
+    }
+
+    cardsByKey = new Map(cards.map((card) => [card.key, card]));
+    for (const card of cards) {
+      card._searchFold = fold(card.search || '');
+      for (const variant of card.variants) {
+        variantsByKey.set(variant.key, { variant, card });
+      }
+    }
+    languagesByCode = new Map(meta.languages.map((lang) => [lang.code, lang]));
+    sets = meta.sets || [];
+    artworks = (meta.artworks || []).map((artwork) => {
+      const groupCards = artwork.cardKeys.map((key) => cardsByKey.get(key)).filter(Boolean);
+      const searchBits = [
+        artwork.title,
+        artwork.speciesName,
+        artwork.firstYear,
+        ...artwork.languages.map((code) => {
+          const lang = languagesByCode.get(code);
+          return lang ? `${lang.name} ${lang.short} ${lang.code}` : code;
+        }),
+        ...groupCards.map((card) => `${card.name} ${card.englishName} ${card.set.name} ${card.set.englishName} ${card.number.printed || ''} ${card.rarityLabel || card.rarity || ''}`),
+      ];
+      return { ...artwork, _searchFold: fold(searchBits.join(' ')) };
+    });
+
+    state.ownedMap = loadOwned();
+    readURL();
+
+    renderHero();
+    renderFilters();
+    renderGuide();
+
+    if (!$('#loadingState').classList.contains('hidden')) {
+      $('#loadingState').classList.add('hidden');
+    }
+    $('#errorState')?.classList.add('hidden');
+
+    syncFilterUI();
+    refreshProgress();
+    switchView(state.view, { skipURL: true, skipScroll: true, skipClose: true });
+
+    // Open deep-linked modals after the underlying view is ready.
+    if (state.activeArtworkId) openArtworkModal(state.activeArtworkId, { skipURL: true });
+    if (state.activeCardKey) openCardModal(state.activeCardKey, { skipURL: true, resetScroll: true });
+    writeURL();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

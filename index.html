@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Grimer &amp; Muk Archive — every card, every language</title>
+  <meta name="description" content="A complete multilingual gallery of Grimer, Muk and their Alolan forms: every card printing and variant catalogued by CardCorpus, with artwork, set details, a collection tracker and the original starter checklist.">
+  <meta property="og:title" content="Grimer &amp; Muk Archive — every card, every language">
+  <meta property="og:description" content="499 printings, 792 variants, 55 artworks and 14 languages of Grimer and Muk, sourced from CardCorpus.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('mukgallery.theme.v1');
+      if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
+      else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.dataset.theme = 'light';
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="site-header">
+      <a class="brand" href="?view=gallery" data-nav-view="gallery" aria-label="Grimer and Muk Archive home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 64 64" role="img" focusable="false">
+            <defs>
+              <linearGradient id="slimeGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#c48bff"/>
+                <stop offset="0.55" stop-color="#8c48ff"/>
+                <stop offset="1" stop-color="#5d21d6"/>
+              </linearGradient>
+            </defs>
+            <path d="M32 5C19 5 8 15 8 29c0 7 3 12 7 16 2 2 3 5 3 8 0 4 3 6 7 6h14c4 0 7-2 7-6 0-3 1-6 3-8 4-4 7-9 7-16C56 15 45 5 32 5Z" fill="url(#slimeGrad)"/>
+            <ellipse cx="24" cy="27" rx="5" ry="6" fill="#fff8ff"/>
+            <ellipse cx="40" cy="27" rx="5" ry="6" fill="#fff8ff"/>
+            <circle cx="25" cy="28" r="2.4" fill="#25103e"/>
+            <circle cx="41" cy="28" r="2.4" fill="#25103e"/>
+            <path d="M24 40c4 4 12 4 16 0" stroke="#25103e" stroke-width="3" stroke-linecap="round" fill="none"/>
+            <circle cx="17" cy="20" r="4" fill="#b9ff66" opacity="0.6"/>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-title">Grimer &amp; Muk Archive</span>
+          <span class="brand-sub">every card · every language</span>
+        </span>
+      </a>
+
+      <nav class="main-nav" aria-label="Main sections">
+        <button type="button" class="nav-btn is-active" data-view="gallery">Cards</button>
+        <button type="button" class="nav-btn" data-view="artworks">Artworks</button>
+        <button type="button" class="nav-btn" data-view="checklist">Starter checklist</button>
+        <button type="button" class="nav-btn" data-view="guide">Guide &amp; stats</button>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="ghost-btn" id="themeToggle" aria-label="Switch colour theme" title="Switch colour theme">
+          <span id="themeIcon" aria-hidden="true">🌙</span>
+        </button>
+        <button type="button" class="collection-btn" id="collectionBtn" aria-haspopup="dialog">
+          <span aria-hidden="true">✓</span>
+          <span class="collection-btn-label">Collection</span>
+          <span class="collection-pill" id="collectionPill">0 / 792</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="main">
+      <section id="view-gallery" class="view" aria-labelledby="heroTitle">
+        <div class="hero">
+          <div class="hero-copy">
+            <p class="eyebrow">A complete Pokémon TCG species archive</p>
+            <h1 id="heroTitle">The <span class="grad-text">Grimer &amp; Muk</span> Archive</h1>
+            <p class="lede" id="heroLede">Every print of Grimer, Muk and their Alolan forms — in every language they have been printed in.</p>
+            <div class="hero-stats" id="heroStats" aria-label="Archive statistics"></div>
+            <div class="hero-actions">
+              <button type="button" class="btn primary" id="heroBrowseBtn">Browse all cards</button>
+              <button type="button" class="btn subtle" id="heroArtBtn">Explore artworks</button>
+            </div>
+          </div>
+          <div class="hero-fan" id="heroFan" aria-label="Featured cards"></div>
+        </div>
+
+        <div class="collection-strip" id="collectionStrip" aria-label="Your collection progress">
+          <div class="collection-strip-copy">
+            <span class="strip-kicker">Your collection</span>
+            <strong id="stripSummary">0 of 792 variants owned</strong>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="stripProgress">
+            <span class="progress-fill" id="stripProgressFill"></span>
+          </div>
+          <div class="strip-actions">
+            <button type="button" class="link-btn" id="stripExportBtn">Export</button>
+            <button type="button" class="link-btn" id="stripImportBtn">Import</button>
+            <button type="button" class="link-btn" id="stripManageBtn">Manage</button>
+          </div>
+          <input type="file" id="importFileInput" accept="application/json,.json" hidden>
+        </div>
+
+        <div class="filter-panel" id="filterPanel">
+          <div class="search-row">
+            <div class="search-field">
+              <span class="search-icon" aria-hidden="true">⌕</span>
+              <input type="search" id="searchInput" placeholder="Search name, set, number, artist, language…" autocomplete="off" spellcheck="false" aria-label="Search cards">
+              <button type="button" class="clear-search hidden" id="clearSearch" aria-label="Clear search">×</button>
+            </div>
+            <label class="select-field sort-field">
+              <span>Sort</span>
+              <select id="sortSelect">
+                <option value="oldest">Oldest first</option>
+                <option value="newest">Newest first</option>
+                <option value="name">Name A–Z</option>
+                <option value="set">Set A–Z</option>
+                <option value="variants">Most variants</option>
+              </select>
+            </label>
+            <button type="button" class="btn subtle small" id="clearFilters">Reset filters</button>
+          </div>
+
+          <div class="filter-block">
+            <span class="filter-label">Pokémon</span>
+            <div class="chip-row" id="speciesFilters"></div>
+          </div>
+          <div class="filter-block">
+            <span class="filter-label">Language</span>
+            <div class="chip-row" id="languageFilters"></div>
+          </div>
+
+          <details class="more-filters" id="moreFilters">
+            <summary>More filters <span id="moreFilterBadge" class="badge-count hidden">0</span></summary>
+            <div class="more-grid">
+              <label class="select-field"><span>Form</span><select id="formSelect"></select></label>
+              <label class="select-field"><span>Rarity</span><select id="raritySelect"></select></label>
+              <label class="select-field"><span>Finish</span><select id="finishSelect"></select></label>
+              <label class="select-field"><span>Owned</span>
+                <select id="ownedSelect">
+                  <option value="all">All cards</option>
+                  <option value="owned">Owned (any variant)</option>
+                  <option value="missing">Not owned yet</option>
+                </select>
+              </label>
+              <label class="select-field set-select"><span>Set / product</span><select id="setSelect"></select></label>
+            </div>
+          </details>
+
+          <div class="active-filters hidden" id="activeFilters"></div>
+        </div>
+
+        <div class="results-bar">
+          <p id="resultCount" class="result-count">Loading cards…</p>
+          <div class="results-actions">
+            <button type="button" class="link-btn" id="toggleOwnedViewBtn" hidden></button>
+          </div>
+        </div>
+
+        <div id="loadingState" class="loading-state">
+          <div class="spinner" aria-hidden="true"></div>
+          <p>Loading the archive…</p>
+          <p class="muted small">Reading 499 cards from CardCorpus data.</p>
+        </div>
+        <div id="errorState" class="error-state hidden" role="alert"></div>
+
+        <div class="card-grid" id="cardGrid"></div>
+        <div class="load-more-wrap" id="loadMoreWrap">
+          <button type="button" class="btn primary" id="loadMoreBtn">Show more cards</button>
+          <p class="muted small" id="loadMoreHint"></p>
+        </div>
+      </section>
+
+      <section id="view-artworks" class="view hidden" aria-labelledby="artworksTitle">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Artwork index</p>
+            <h2 id="artworksTitle">Every painting, every printing</h2>
+            <p class="section-lede">Cards that share a painting are grouped together. Open an artwork to see every language and reprint that uses it.</p>
+          </div>
+          <div class="section-controls">
+            <div class="search-field small">
+              <span class="search-icon" aria-hidden="true">⌕</span>
+              <input type="search" id="artworkSearch" placeholder="Search artworks…" autocomplete="off" aria-label="Search artworks">
+            </div>
+            <label class="select-field">
+              <span>Sort</span>
+              <select id="artworkSort">
+                <option value="count">Most printings</option>
+                <option value="languages">Most languages</option>
+                <option value="oldest">Oldest first</option>
+                <option value="name">Name A–Z</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="artwork-grid" id="artworkGrid"></div>
+      </section>
+
+      <section id="view-checklist" class="view hidden" aria-labelledby="checklistTitle">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">From the spreadsheet</p>
+            <h2 id="checklistTitle">The starter checklist</h2>
+            <p class="section-lede">The original 48-row Grimer &amp; Muk starter checklist, matched to CardCorpus cards. Checkboxes here mirror your collection tracker — open any matched card to track individual variants.</p>
+          </div>
+        </div>
+        <div class="checklist-summary" id="checklistSummary"></div>
+        <div class="table-card">
+          <div class="table-scroll">
+            <table class="data-table checklist-table">
+              <thead>
+                <tr>
+                  <th scope="col">Owned</th>
+                  <th scope="col">#</th>
+                  <th scope="col">Card</th>
+                  <th scope="col">Pokémon / card name</th>
+                  <th scope="col">English set / no.</th>
+                  <th scope="col">Japanese set / no.</th>
+                  <th scope="col">Printing notes</th>
+                  <th scope="col">Matched CardCorpus card</th>
+                </tr>
+              </thead>
+              <tbody id="checklistBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-guide" class="view hidden" aria-labelledby="guideTitle">
+        <div class="section-head">
+          <div>
+            <p class="eyebrow">Reference</p>
+            <h2 id="guideTitle">Guide, coverage &amp; credits</h2>
+            <p class="section-lede">The original spreadsheet's language census, foil and stamp guide and read-me — alongside live CardCorpus counts and source notes.</p>
+          </div>
+        </div>
+
+        <div class="guide-stack">
+          <article class="guide-card" id="coverageCard">
+            <div class="guide-head">
+              <h3>Language coverage</h3>
+              <p>Spreadsheet census from PokéNomad vs. live CardCorpus counts in this archive.</p>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table" id="coverageTable"></table>
+            </div>
+            <p class="fine-print" id="coverageNote"></p>
+          </article>
+
+          <article class="guide-card" id="foilCard">
+            <div class="guide-head">
+              <h3>Foil, stamp &amp; variant guide</h3>
+              <p>From the original spreadsheet: how finishes, stamps and regional releases differ.</p>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table" id="foilTable"></table>
+            </div>
+          </article>
+
+          <div class="guide-two-col">
+            <article class="guide-card" id="readmeCard">
+              <div class="guide-head">
+                <h3>Read me</h3>
+                <p>What the original workbook covered.</p>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table" id="readmeTable"></table>
+              </div>
+            </article>
+
+            <article class="guide-card credits-card" id="creditsCard">
+              <div class="guide-head">
+                <h3>Sources &amp; credits</h3>
+                <p>Data, artwork and licensing.</p>
+              </div>
+              <div class="credits-body" id="creditsBody"></div>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-main">
+        <span class="footer-mark" aria-hidden="true">◕</span>
+        <span>Grimer &amp; Muk Archive — a fan-made collection tracker.</span>
+      </div>
+      <div class="footer-meta">
+        <a href="https://www.cardcorpus.com/" target="_blank" rel="noopener">Card data from CardCorpus</a>
+        <span>·</span>
+        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>
+        <span>·</span>
+        <a href="https://pokemon.cardcorpus.com/v1/index.json" target="_blank" rel="noopener">Open JSON API</a>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Card detail modal -->
+  <div id="cardModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-backdrop" data-close-card></div>
+    <div class="modal-panel card-modal-panel" role="document">
+      <button type="button" class="modal-close" data-close-card aria-label="Close card details">×</button>
+      <div id="cardModalContent"></div>
+    </div>
+  </div>
+
+  <!-- Artwork modal -->
+  <div id="artworkModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="artworkModalTitle">
+    <div class="modal-backdrop" data-close-artwork></div>
+    <div class="modal-panel artwork-modal-panel" role="document">
+      <button type="button" class="modal-close" data-close-artwork aria-label="Close artwork details">×</button>
+      <div id="artworkModalContent"></div>
+    </div>
+  </div>
+
+  <!-- Collection modal -->
+  <div id="collectionModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="collectionModalTitle">
+    <div class="modal-backdrop" data-close-collection></div>
+    <div class="modal-panel collection-modal-panel" role="document">
+      <button type="button" class="modal-close" data-close-collection aria-label="Close collection manager">×</button>
+      <div id="collectionModalContent"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
