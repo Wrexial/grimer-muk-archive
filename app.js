@@ -217,6 +217,22 @@
     refreshOpenModals();
   }
 
+  function setArtworkOwned(artwork, want) {
+    if (!artwork) return;
+    if (want) {
+      const representative = cardsByKey.get(artwork.coverKey) || artwork._cards[0];
+      setCardOwned(representative, true);
+      return;
+    }
+    for (const card of artwork._cards) {
+      for (const variant of card.variants) delete state.ownedMap[variant.key];
+    }
+    saveOwned();
+    refreshProgress();
+    renderCurrentView();
+    refreshOpenModals();
+  }
+
   function toggleDefaultVariant(card) {
     if (!card) return;
     const defaultVariant = card.variants.find((v) => v.default) || card.variants.find((v) => v.id === card.defaultVariant) || card.variants[0];
@@ -890,54 +906,115 @@
     const tbody = $('#checklistBody');
     const summary = $('#checklistSummary');
     if (!tbody) return;
-    let matchedCount = 0;
-    let startedCount = 0;
-    let ownedVariantTotal = 0;
 
-    const rows = checklist.map((row) => {
+    const sorted = artworks.slice().sort((a, b) => (a.dex - b.dex)
+      || (a._sortKey || '').localeCompare(b._sortKey || '')
+      || a.title.localeCompare(b.title)
+      || a.id.localeCompare(b.id));
+
+    // Group the original spreadsheet rows under the artwork they print.
+    const rowsByArtwork = new Map();
+    for (const row of checklist) {
       const card = row.matchedKey ? cardsByKey.get(row.matchedKey) : null;
-      if (card) matchedCount += 1;
-      const owned = card ? ownedVariantCount(card) : 0;
-      if (owned > 0) startedCount += 1;
-      ownedVariantTotal += owned;
-      const checked = owned > 0;
-      const temp = card ? imageTag(card.displayImage, { alt: '', width: 240, sizes: '48px' }) : '';
-      // The raw set/no values are rendered in separate columns below.
-      const ref = row.reference && /^https?:\/\//i.test(row.reference)
-        ? `<div class="cell-sub"><a href="${esc(row.reference)}" target="_blank" rel="noopener">Reference ↗</a></div>`
-        : '';
-      const noteBits = [
-        row.notes ? `<div>${esc(row.notes)}</div>` : '',
-        row.conditionNotes ? `<div class="cell-sub">Condition / variant: ${esc(row.conditionNotes)}</div>` : '',
-        ref,
-      ].join('');
-      const matchedCell = card
-        ? `<button type="button" class="matched-btn" data-open-card="${esc(card.key)}">
-            <strong>${esc(card.name)}</strong>
-            <span>${esc(card.languageShort)} · ${esc(card.set.englishName || card.set.name)} · ${esc(card.number.printed || card.number.short || '')}</span>
-            ${owned ? `<span class="owned-count-inline">✓ ${owned}/${card.variantCount} variants owned</span>` : ''}
-          </button>`
-        : `<span class="matched-missing">Not matched</span>`;
-      return `<tr${checked ? ' class="is-owned-row"' : ''}>
-        <td class="chk-cell"><input type="checkbox" data-checklist-toggle="${esc(row.matchedKey || '')}" ${checked ? 'checked' : ''} ${card ? '' : 'disabled'} aria-label="Mark checklist row ${row.rowNumber} (${esc(row.cardName)}) as owned" title="Reflects your collection tracker. Checking marks the default printing owned; clearing removes all variants of this card."></td>
-        <td class="row-num">${row.rowNumber}</td>
-        <td><div class="card-cell"><span class="table-thumb">${temp}</span><span class="cell-sub">${card ? esc(card.name) : '—'}</span></div></td>
-        <td><span class="cell-strong">${esc(row.pokemon)} · ${esc(row.cardName)}</span><div class="cell-sub">${row.matchedLanguage ? `${esc(row.matchedLanguage)} printing` : ''}</div></td>
-        <td><span class="cell-strong">${esc(row.englishSet || '—')}</span><div class="cell-sub">${esc(row.englishNo || '')}</div></td>
-        <td><span class="cell-strong">${esc(row.japaneseSet || '—')}</span><div class="cell-sub">${esc(row.japaneseNo || '')}</div></td>
-        <td class="note-cell">${noteBits || '—'}</td>
-        <td>${matchedCell}</td>
-      </tr>`;
-    }).join('');
-    tbody.innerHTML = rows;
+      if (!card) continue;
+      if (!rowsByArtwork.has(card.artworkId)) rowsByArtwork.set(card.artworkId, []);
+      rowsByArtwork.get(card.artworkId).push(row);
+    }
+    for (const rows of rowsByArtwork.values()) rows.sort((a, b) => a.rowNumber - b.rowNumber);
+
+    const grimerCount = sorted.filter((a) => a.dex === 88).length;
+    const mukCount = sorted.filter((a) => a.dex === 89).length;
+    const starterArtworkCount = sorted.filter((a) => rowsByArtwork.has(a.id)).length;
+    const startedCount = sorted.filter((a) => isArtworkOwned(a)).length;
+    const ownedVariantTotal = sorted.reduce((n, a) => n + artworkOwnedCount(a), 0);
 
     if (summary) {
       summary.innerHTML = `
-        <span class="summary-pill"><strong>${checklist.length}</strong> starter rows</span>
-        <span class="summary-pill"><strong>${matchedCount}</strong> matched to CardCorpus</span>
-        <span class="summary-pill"><strong>${startedCount}</strong> checklist cards started</span>
-        <span class="summary-pill"><strong>${ownedVariantTotal}</strong> variants owned across those cards</span>`;
+        <span class="summary-pill"><strong>${sorted.length}</strong> artworks</span>
+        <span class="summary-pill"><strong>${grimerCount}</strong> Grimer · <strong>${mukCount}</strong> Muk</span>
+        <span class="summary-pill"><strong>${starterArtworkCount}</strong> from the original starter sheet</span>
+        <span class="summary-pill"><strong>${startedCount}</strong> artworks started</span>
+        <span class="summary-pill"><strong>${ownedVariantTotal}</strong> variants owned</span>`;
     }
+
+    const sections = [
+      { dex: 88, kicker: 'Species 088', title: 'Grimer' },
+      { dex: 89, kicker: 'Species 089', title: 'Muk' },
+    ];
+
+    let html = '';
+    for (const section of sections) {
+      const list = sorted.filter((a) => a.dex === section.dex);
+      if (!list.length) continue;
+      const printings = list.reduce((n, a) => n + a.cardCount, 0);
+      const langs = new Set();
+      list.forEach((a) => a.languages.forEach((code) => langs.add(code)));
+      html += `<tr class="checklist-section-row"><td colspan="6">
+        <div class="checklist-section-head">
+          <div>
+            <p class="eyebrow">${esc(section.kicker)}</p>
+            <h3>${esc(section.title)}</h3>
+          </div>
+          <p class="species-stats">${plural(list.length, 'artwork', 'artworks')} · ${plural(printings, 'printing', 'printings')} · ${plural(langs.size, 'language', 'languages')}</p>
+        </div>
+      </td></tr>`;
+
+      list.forEach((artwork, index) => {
+        const ownedVariants = artworkOwnedCount(artwork);
+        const totalVariants = artwork._totalVariants || 0;
+        const checked = ownedVariants > 0;
+        const rows = rowsByArtwork.get(artwork.id) || [];
+        const isStarter = rows.length > 0;
+
+        const cover = artwork.cover
+          ? imageTag(artwork.cover, { alt: `${artwork.title} artwork`, width: 240, sizes: '48px' })
+          : '';
+        const formTag = artwork.formGroup !== 'base'
+          ? `<span class="mini-tag ${esc(artwork.formGroup)}">${esc(artwork.formLabel || (artwork.formGroup === 'alolan' ? 'Alolan' : 'Base + Alolan'))}</span>`
+          : '';
+        const langs = artwork.languages.map((code) => languagesByCode.get(code)).filter(Boolean);
+        const langButtons = langs.map((lang) => `<button type="button" class="lang-code-btn${state.languages.has(lang.code) ? ' is-active' : ''}" data-open-artwork="${esc(artwork.id)}" data-artwork-lang="${esc(lang.code)}" title="${esc(lang.name)} — show printings in ${esc(lang.name)}" aria-label="Show ${esc(artwork.title)} printings in ${esc(lang.name)}">${esc(lang.short)}</button>`).join('');
+
+        let starterHtml;
+        if (isStarter) {
+          starterHtml = rows.map((row) => {
+            const enLabel = [row.englishSet, row.englishNo].filter(Boolean).join(' ');
+            const jpLabel = [row.japaneseSet, row.japaneseNo].filter(Boolean).join(' ');
+            const primary = enLabel || jpLabel;
+            const jpExtra = jpLabel && jpLabel !== enLabel ? `<div class="cell-sub">JP: ${esc(jpLabel)}</div>` : '';
+            const note = row.notes ? `<div class="cell-sub">${esc(row.notes)}</div>` : '';
+            const condition = row.conditionNotes ? `<div class="cell-sub">Condition / variant: ${esc(row.conditionNotes)}</div>` : '';
+            return `<div class="starter-row-line"><span class="cell-strong">Row ${row.rowNumber}</span> · ${esc(primary || '—')}</div>${jpExtra}${note}${condition}`;
+          }).join('');
+          const refRow = rows.find((row) => row.reference && /^https?:\/\//i.test(row.reference));
+          if (refRow) starterHtml += `<div class="cell-sub"><a href="${esc(refRow.reference)}" target="_blank" rel="noopener">Reference ↗</a></div>`;
+        } else {
+          starterHtml = `<span class="cell-sub">Added from CardCorpus — not in the original 48-row starter sheet.</span>`;
+        }
+
+        html += `<tr${checked ? ' class="is-owned-row"' : ''}>
+          <td class="chk-cell"><input type="checkbox" data-artwork-toggle="${esc(artwork.id)}" ${checked ? 'checked' : ''} aria-label="Mark artwork ${esc(artwork.title)} (${esc(artwork.firstSet || '')}) as owned" title="Reflects your collection tracker. Checking marks the default printing of the earliest set owned; clearing removes all variants of every printing in this artwork."></td>
+          <td class="row-num">${index + 1}</td>
+          <td>
+            <div class="card-cell artwork-cell">
+              <button type="button" class="table-thumb table-thumb-btn" data-open-artwork="${esc(artwork.id)}" aria-label="Open artwork ${esc(artwork.title)}">${cover}</button>
+              <div class="artwork-cell-text">
+                <button type="button" class="checklist-artwork-title" data-open-artwork="${esc(artwork.id)}">${esc(artwork.title)}</button>
+                ${formTag}
+                <div class="cell-sub">${esc(artwork.firstSet || '')} · ${esc(artwork.firstYear || '—')}</div>
+              </div>
+            </div>
+          </td>
+          <td><div class="artwork-lang-list checklist-langs">${langButtons}</div></td>
+          <td>
+            <span class="cell-strong">${plural(artwork.cardCount, 'printing', 'printings')}</span>
+            <div class="cell-sub">${ownedVariants}/${totalVariants} variants owned</div>
+          </td>
+          <td class="note-cell">${starterHtml}</td>
+        </tr>`;
+      });
+    }
+    tbody.innerHTML = html;
   }
 
   // ------------------------------------------------------------------
@@ -1402,9 +1479,9 @@
       if (!(target instanceof HTMLInputElement)) return;
       if (target.matches('[data-variant-check]')) {
         toggleVariant(target.dataset.variantCheck, target.checked);
-      } else if (target.matches('[data-checklist-toggle]')) {
-        const card = cardsByKey.get(target.dataset.checklistToggle);
-        if (card) setCardOwned(card, target.checked);
+      } else if (target.matches('[data-artwork-toggle]')) {
+        const artwork = artworks.find((a) => a.id === target.dataset.artworkToggle);
+        if (artwork) setArtworkOwned(artwork, target.checked);
       }
     });
 

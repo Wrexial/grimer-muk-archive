@@ -647,7 +647,7 @@ main { flex: 1; width: 100%; max-width: none; margin: 0 auto; padding: 26px clam
 .data-table td { padding: 11px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .data-table tr:last-child td { border-bottom: 0; }
 .data-table tbody tr:hover { background: color-mix(in srgb, var(--primary-soft) 35%, transparent); }
-.checklist-table { min-width: 1080px; }
+.checklist-table { min-width: 1120px; }
 .checklist-table td { vertical-align: middle; }
 .chk-cell { width: 58px; text-align: center; }
 .chk-cell input { width: 19px; height: 19px; accent-color: var(--accent); cursor: pointer; }
@@ -676,6 +676,22 @@ main { flex: 1; width: 100%; max-width: none; margin: 0 auto; padding: 26px clam
 .matched-missing { color: var(--danger); font-size: 12px; }
 .owned-count-inline { display: inline-block; margin-top: 3px; font-size: 11px; color: var(--accent); font-weight: 750; }
 .checklist-table tr.is-owned-row { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.checklist-section-row td { background: var(--surface-2); padding: 14px 14px 11px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.data-table tbody tr.checklist-section-row:hover { background: transparent; }
+.checklist-section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
+.checklist-section-head .eyebrow { margin: 0 0 4px; }
+.checklist-section-head h3 { margin: 0; font-size: 20px; letter-spacing: -0.025em; line-height: 1.1; }
+.table-thumb-btn { border: 0; padding: 0; cursor: pointer; display: block; transition: box-shadow 0.16s; }
+.table-thumb-btn:hover { box-shadow: 0 0 0 2px var(--accent), 0 2px 8px rgba(0,0,0,0.25); }
+.artwork-cell { min-width: 225px; align-items: flex-start; }
+.artwork-cell-text { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.checklist-artwork-title { border: 0; background: none; padding: 0; color: var(--text); font-weight: 780; font-size: 13.5px; line-height: 1.2; text-align: left; cursor: pointer; }
+.checklist-artwork-title:hover { color: var(--primary); }
+.checklist-langs { max-width: 280px; }
+.starter-row-line { color: var(--text); margin-top: 4px; }
+.starter-row-line:first-child { margin-top: 0; }
+.note-cell .cell-sub { line-height: 1.42; }
+.note-cell .cell-sub a { font-weight: 650; }
 
 /* ---------- Guide ---------- */
 .guide-stack { display: flex; flex-direction: column; gap: 18px; }
