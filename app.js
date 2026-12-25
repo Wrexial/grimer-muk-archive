@@ -604,7 +604,7 @@
         </span>
         <span class="artwork-meta">
           <span class="artwork-title-row"><span class="artwork-title">${esc(artwork.title)}</span>${formTag}</span>
-          <span class="artwork-sub">${esc(artwork.firstSet || '')} · first seen ${esc(artwork.firstYear || '—')}</span>
+          <span class="artwork-sub">${esc(artwork.firstSet || '')} · ${esc(artwork.firstYear || '—')}</span>
         </span>
       </button>
       <div class="artwork-langs">
