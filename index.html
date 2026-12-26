@@ -17,7 +17,7 @@
       else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.dataset.theme = 'light';
     } catch (e) {}
   </script>
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
   <div class="app">
@@ -50,6 +50,7 @@
       <nav class="main-nav" aria-label="Main sections">
         <button type="button" class="nav-btn is-active" data-view="gallery">Cards</button>
         <button type="button" class="nav-btn" data-view="binder">Binder</button>
+        <button type="button" class="nav-btn" data-view="species">All Pokémon</button>
         <button type="button" class="nav-btn" data-view="checklist">Starter checklist</button>
         <button type="button" class="nav-btn" data-view="guide">Guide &amp; stats</button>
       </nav>
@@ -187,6 +188,80 @@
         </div>
         <div class="binder-coverage" id="binderCoverage"></div>
         <div class="binder-pages" id="binderPages"></div>
+      </section>
+
+      <section id="view-species" class="view hidden" aria-labelledby="speciesViewTitle">
+        <div id="speciesPickerPane">
+          <div class="section-head species-picker-head">
+            <div>
+              <p class="eyebrow">Every Pokémon, every art</p>
+              <h2 id="speciesViewTitle">All Pokémon</h2>
+              <p class="section-lede">Search 1,025 species and build the same artwork-first gallery for any of them. Card data loads live from CardCorpus when you pick a Pokémon; Grimer &amp; Muk stay exactly as they are in their own pages.</p>
+            </div>
+            <div class="species-picker-tools">
+              <div class="search-field">
+                <span class="search-icon" aria-hidden="true">⌕</span>
+                <input type="search" id="speciesPickerSearch" placeholder="Search name, number or type…" autocomplete="off" spellcheck="false" aria-label="Search Pokémon">
+              </div>
+              <label class="select-field">
+                <span>Generation</span>
+                <select id="speciesGenerationSelect"><option value="all">All generations</option></select>
+              </label>
+            </div>
+          </div>
+          <div class="species-picker-status" id="speciesPickerStatus"></div>
+          <div class="species-picker-grid" id="speciesPickerGrid"></div>
+        </div>
+
+        <div id="speciesDetailPane" class="hidden">
+          <div class="species-profile" id="speciesProfile"></div>
+          <div class="filter-panel species-filter-panel" id="speciesFilterPanel">
+            <div class="search-row">
+              <div class="search-field">
+                <span class="search-icon" aria-hidden="true">⌕</span>
+                <input type="search" id="speciesSearchInput" placeholder="Search this species' artworks, sets, artists, numbers…" autocomplete="off" spellcheck="false" aria-label="Search artworks">
+                <button type="button" class="clear-search hidden" id="speciesClearSearch" aria-label="Clear search">×</button>
+              </div>
+              <label class="select-field sort-field">
+                <span>Sort</span>
+                <select id="speciesSortSelect">
+                  <option value="oldest">Oldest art first</option>
+                  <option value="newest">Newest art first</option>
+                  <option value="name">Name A–Z</option>
+                  <option value="printings">Most printings</option>
+                  <option value="languages">Most languages</option>
+                </select>
+              </label>
+              <button type="button" class="btn subtle small" id="speciesResetFilters">Reset filters</button>
+            </div>
+            <div class="filter-block">
+              <span class="filter-label">Language</span>
+              <div class="chip-row" id="speciesLanguageFilters"></div>
+            </div>
+            <div class="more-grid species-more-grid">
+              <label class="select-field"><span>Form</span><select id="speciesFormSelect"></select></label>
+              <label class="select-field"><span>Rarity</span><select id="speciesRaritySelect"></select></label>
+              <label class="select-field"><span>Owned</span>
+                <select id="speciesOwnedSelect">
+                  <option value="all">All artworks</option>
+                  <option value="owned">Owned (any printing)</option>
+                  <option value="missing">Not owned yet</option>
+                </select>
+              </label>
+              <label class="select-field set-select"><span>Set / product</span><select id="speciesSetSelect"></select></label>
+            </div>
+          </div>
+          <div class="results-bar">
+            <p id="speciesResultCount" class="result-count"></p>
+            <button type="button" class="link-btn" id="speciesToggleOwnedBtn" hidden></button>
+          </div>
+          <div id="speciesLoading" class="loading-state hidden">
+            <div class="spinner" aria-hidden="true"></div>
+            <p id="speciesLoadingText">Loading Pokémon…</p>
+          </div>
+          <div id="speciesError" class="error-state hidden" role="alert"></div>
+          <div class="artwork-grid" id="speciesGrid"></div>
+        </div>
       </section>
 
       <section id="view-checklist" class="view hidden" aria-labelledby="checklistTitle">
@@ -333,6 +408,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

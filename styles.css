@@ -1075,6 +1075,103 @@ main { flex: 1; width: 100%; max-width: none; margin: 0 auto; padding: 26px clam
 .editor-actions .spacer { flex: 1; }
 .binder-empty { border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: 38px 20px; text-align: center; color: var(--muted); }
 
+/* ---------- All Pokémon ---------- */
+.species-picker-head { align-items: flex-start; }
+.species-picker-tools { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; }
+.species-picker-tools .search-field { flex: 0 1 290px; }
+.species-picker-status { margin: 0 2px 14px; color: var(--muted); font-size: 13px; }
+.species-picker-status strong { color: var(--text); }
+.species-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+.species-pick-card {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 8px 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.16s, border-color 0.16s, box-shadow 0.16s;
+  min-width: 0;
+}
+.species-pick-card:hover { transform: translateY(-3px); border-color: var(--primary); box-shadow: 0 10px 24px rgba(0,0,0,0.16); }
+.species-pick-art {
+  width: 100%; aspect-ratio: 1;
+  display: grid; place-items: center;
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 70%), var(--bg-soft);
+  overflow: hidden;
+}
+.species-pick-art img { width: 100%; height: 100%; object-fit: contain; }
+.species-pick-placeholder { font-size: 24px; font-weight: 800; color: var(--muted-2); }
+.species-pick-dex { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 750; }
+.species-pick-name { font-weight: 780; font-size: 12.5px; line-height: 1.15; }
+.species-pick-types { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+.type-badge {
+  display: inline-flex; align-items: center;
+  border-radius: 999px;
+  padding: 1px 6px;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+}
+.species-back-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 7px 13px;
+  font-weight: 700;
+  font-size: 12.5px;
+  margin-bottom: 14px;
+  cursor: pointer;
+  transition: border-color 0.16s, transform 0.16s;
+}
+.species-back-btn:hover { border-color: var(--primary); transform: translateX(-2px); }
+.species-profile { margin-bottom: 16px; }
+.species-profile-card {
+  display: flex; align-items: center; gap: 22px; flex-wrap: wrap;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background:
+    radial-gradient(520px 260px at 100% 0%, color-mix(in srgb, var(--primary) 14%, transparent), transparent 70%),
+    var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+.species-profile-art {
+  width: 158px; aspect-ratio: 1; flex-shrink: 0;
+  display: grid; place-items: center;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--bg-soft);
+  overflow: hidden;
+}
+.species-profile-art img { width: 100%; height: 100%; object-fit: contain; }
+.species-profile-info { flex: 1; min-width: 240px; }
+.species-profile-info .eyebrow { margin-bottom: 5px; }
+.species-profile-info h2 { margin: 0; font-size: clamp(1.9rem, 3.4vw, 2.7rem); letter-spacing: -0.035em; line-height: 1.05; }
+.species-alt-names { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.species-tagline { margin: 9px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.species-types { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
+.species-types .type-badge { font-size: 10px; padding: 3px 8px; }
+.species-stats-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+.species-stats-row .stat-pill { padding: 6px 11px; }
+.species-stats-row .stat-pill strong { font-size: 15px; }
+.species-source-note { margin: 12px 0 0; color: var(--muted-2); font-size: 11.5px; line-height: 1.45; }
+.species-filter-panel { margin-top: 0; margin-bottom: 14px; }
+.species-more-grid { margin-top: 0; }
+.species-more-grid .set-select { grid-column: span 2; }
+.card-modal-loading { padding: 46px 14px; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.card-modal-loading h2 { margin: 4px 0 0; color: var(--text); font-size: 1.7rem; letter-spacing: -0.03em; }
+.card-modal-loading .muted { margin: 0; }
+.card-modal-loading .editor-actions { width: 100%; justify-content: center; }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1120px) {
   .site-header { flex-wrap: wrap; row-gap: 8px; }
@@ -1147,6 +1244,13 @@ main { flex: 1; width: 100%; max-width: none; margin: 0 auto; padding: 26px clam
   .pocket-placeholder { padding: 6px; gap: 3px; }
   .pocket-placeholder-body { font-size: 8.3px; line-height: 1.28; }
   .field-row { grid-template-columns: 1fr; }
+  .species-picker-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+  .species-pick-card { padding: 6px 6px 8px; border-radius: 12px; }
+  .species-pick-name { font-size: 11.5px; }
+  .species-profile-card { padding: 14px; gap: 14px; }
+  .species-profile-art { width: 112px; }
+  .species-more-grid { grid-template-columns: 1fr 1fr; }
+  .species-more-grid .set-select { grid-column: span 2; }
 }
 
 @media (prefers-reduced-motion: reduce) {

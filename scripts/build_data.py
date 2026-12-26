@@ -865,6 +865,61 @@ def main():
         encoding="utf-8",
     )
 
+    # ---- Compact species index for the All Pokémon tab ----
+    pokemon_raw = load_json("pokemon.json")
+    if pokemon_raw:
+        species_index = []
+        for sp in pokemon_raw.get("species", []):
+            species_index.append(
+                {
+                    "dex": sp.get("dex"),
+                    "name": sp.get("name"),
+                    "names": sp.get("names", {}),
+                    "types": sp.get("types", []),
+                    "generation": sp.get("generation"),
+                    "category": sp.get("category"),
+                    "tagline": sp.get("tagline"),
+                    "forms": [{"id": f.get("id"), "name": f.get("name")} for f in sp.get("forms", [])],
+                    "cardCount": sp.get("cardCount"),
+                    "catalogs": sp.get("catalogs", []),
+                    "picture": (sp.get("pictures") or {}).get("artwork") or None,
+                }
+            )
+        (DATA / "pokemon.json").write_text(
+            json.dumps(species_index, ensure_ascii=False, separators=(",", ":")),
+            encoding="utf-8",
+        )
+
+    # ---- Set lookup for lazy per-species loading ----
+    sets_index = []
+    for mapping in set_lists.values():
+        for st in mapping.values():
+            sets_index.append(
+                {
+                    "id": st.get("id"),
+                    "catalog": st.get("catalog"),
+                    "name": st.get("name"),
+                    "englishName": st.get("englishName") or st.get("name"),
+                    "era": (st.get("era") or {}).get("name"),
+                    "type": st.get("type"),
+                    "language": st.get("language"),
+                    "released": (st.get("released") or {}).get("date"),
+                    "code": st.get("code"),
+                    "printedCode": st.get("printedCode"),
+                    "printedTotal": st.get("printedTotal"),
+                    "actualTotal": st.get("actualTotal"),
+                    "logo": st.get("logo"),
+                    "symbol": st.get("symbol"),
+                }
+            )
+    sets_index.sort(key=lambda item: item.get("id") or "")
+    (DATA / "sets.json").write_text(
+        json.dumps(sets_index, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+
+    print(f"Wrote {DATA / 'pokemon.json'} ({(DATA / 'pokemon.json').stat().st_size / 1024:.0f} KB)")
+    print(f"Wrote {DATA / 'sets.json'} ({(DATA / 'sets.json').stat().st_size / 1024:.0f} KB)")
     print(f"Wrote {DATA / 'cards.json'} ({(DATA / 'cards.json').stat().st_size / 1024:.0f} KB)")
     print(f"Wrote {DATA / 'meta.json'} ({(DATA / 'meta.json').stat().st_size / 1024:.0f} KB)")
     print(f"Wrote {DATA / 'checklist.json'} ({(DATA / 'checklist.json').stat().st_size / 1024:.0f} KB)")
