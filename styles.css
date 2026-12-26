@@ -798,6 +798,9 @@ main { flex: 1; width: 100%; max-width: none; margin: 0 auto; padding: 26px clam
 .detail-facts dt { font-size: 10px; text-transform: uppercase; letter-spacing: 0.11em; color: var(--muted); font-weight: 750; margin-bottom: 2px; }
 .detail-facts dd { margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.cardmarket-btn { border-color: color-mix(in srgb, #3b9eff 42%, var(--border)); }
+.cardmarket-btn:hover { border-color: #3b9eff; color: #8fc8ff; }
+html[data-theme="light"] .cardmarket-btn:hover { color: #0b62c4; }
 .detail-section { border-top: 1px solid var(--border); padding-top: 16px; margin-top: 16px; }
 .detail-section h3 { margin: 0 0 10px; font-size: 16px; letter-spacing: -0.015em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .section-count { color: var(--muted); font-weight: 600; font-size: 12px; }

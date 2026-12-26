@@ -287,6 +287,19 @@ def build_cards():
             continue
         full_cards[key] = {"dex": entry["dex"], "summary": summary, "full": full, "set_data": set_data}
 
+    # Cardmarket / TCGplayer product pairings (only sets listed in marketplaces.json have a file).
+    marketplaces_manifest = load_json("marketplaces.json") or {}
+    marketplace_set_ids = set(marketplaces_manifest.get("sets") or [])
+    needed_market_sets = sorted({
+        entry["full"]["set"] for entry in full_cards.values()
+        if entry["full"]["set"] in marketplace_set_ids
+    })
+    fetch_many([f"marketplaces/{set_id}.json" for set_id in needed_market_sets])
+    marketplaces = {
+        set_id: load_json(f"marketplaces/{set_id}.json")
+        for set_id in needed_market_sets
+    }
+
     def label(kind: str, code) -> str | None:
         if code is None:
             return None
@@ -318,6 +331,11 @@ def build_cards():
         else:
             form_group = "base"
 
+        market_root = marketplaces.get(full["set"]) or {}
+        market_card = (market_root.get("cards") or {}).get(full["id"]) or {}
+        market_card_ids = market_card.get("cardmarket") or []
+        market_variants = market_card.get("variants") or {}
+
         variants = []
         for v in full.get("variants", []):
             picture = v.get("picture") or {}
@@ -347,6 +365,8 @@ def build_cards():
                 stamp_label = label("stamp", stamp)
             else:
                 stamp_label = None
+            market_variant = market_variants.get(v["id"]) or {}
+            market_product = (market_variant.get("cardmarket") or {}).get("product")
             variants.append(
                 {
                     "key": f"{full['set']}|{full['id']}|{v['id']}",
@@ -370,6 +390,7 @@ def build_cards():
                     "imageOf": image_of.get("id") if isinstance(image_of, dict) else None,
                     "watermark": front.get("watermark"),
                     "default": v.get("id") == full.get("defaultVariant"),
+                    "cardmarket": market_product if isinstance(market_product, int) else None,
                 }
             )
 
@@ -456,6 +477,7 @@ def build_cards():
             "variants": variants,
             "variantCount": len(variants),
             "defaultVariant": full.get("defaultVariant"),
+            "cardmarket": [p for p in market_card_ids if isinstance(p, int)],
             "xlsxNotes": [],
         }
         # If the card-level picture is missing, fall back to a variant picture.
@@ -891,6 +913,8 @@ def main():
         )
 
     # ---- Set lookup for lazy per-species loading ----
+    marketplaces_manifest = load_json("marketplaces.json") or {}
+    marketplace_set_ids = set(marketplaces_manifest.get("sets") or [])
     sets_index = []
     for mapping in set_lists.values():
         for st in mapping.values():
@@ -910,6 +934,7 @@ def main():
                     "actualTotal": st.get("actualTotal"),
                     "logo": st.get("logo"),
                     "symbol": st.get("symbol"),
+                    "hasMarketplaces": st.get("id") in marketplace_set_ids,
                 }
             )
     sets_index.sort(key=lambda item: item.get("id") or "")

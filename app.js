@@ -66,8 +66,11 @@
   const speciesDataCache = new Map();
   const speciesSummaryCache = new Map();
   const setFileCache = new Map();
+  const marketFileCache = new Map();
   let vocabPromise = null;
   const API_BASE = 'https://pokemon.cardcorpus.com/v1/';
+  const CARDMARKET_PRODUCT_URL = 'https://www.cardmarket.com/en/Pokemon/Products?idProduct=';
+  const CARDMARKET_SEARCH_URL = 'https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=';
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -103,6 +106,16 @@
 
   function imgUrl(id, width = 480) {
     return id ? `https://img.cardcorpus.com/s1/${width}/${id}.avif` : '';
+  }
+
+  function cardmarketProductUrl(product) {
+    return `${CARDMARKET_PRODUCT_URL}${encodeURIComponent(product)}`;
+  }
+
+  function cardmarketSearchUrl(card) {
+    const query = [card.englishName || card.name, card.set?.englishName || card.set?.name]
+      .filter(Boolean).join(' ');
+    return `${CARDMARKET_SEARCH_URL}${encodeURIComponent(query)}`;
   }
 
   function imageTag(id, opts = {}) {
@@ -907,6 +920,14 @@
     const formName = card.formNames.length ? card.formNames.join(' / ') : card.speciesName;
     const artists = card.artists && card.artists.length ? card.artists.join(', ') : (card.credit || '—');
     const setJsonUrl = `https://pokemon.cardcorpus.com/v1/sets/${card.set.id}.json`;
+    const selectedMarket = Number.isInteger(selected.cardmarket) ? selected.cardmarket : null;
+    const cardMarketIds = Array.isArray(card.cardmarket)
+      ? Array.from(new Set(card.cardmarket.filter((p) => Number.isInteger(p))))
+      : [];
+    const marketIds = selectedMarket ? [selectedMarket] : cardMarketIds;
+    const marketLinks = marketIds.length
+      ? marketIds.map((product, index) => `<a class="btn subtle small cardmarket-btn" href="${esc(cardmarketProductUrl(product))}" target="_blank" rel="noopener noreferrer" aria-label="View ${esc(card.name)} on Cardmarket (opens in a new tab)" title="Open this product on Cardmarket in a new tab">View on Cardmarket${marketIds.length > 1 ? ` #${index + 1}` : ''} ↗</a>`).join('')
+      : `<a class="btn subtle small cardmarket-btn" href="${esc(cardmarketSearchUrl(card))}" target="_blank" rel="noopener noreferrer" aria-label="Search Cardmarket for ${esc(card.name)} (opens in a new tab)" title="No exact Cardmarket product is paired with this printing in CardCorpus — opens a Cardmarket search">Search Cardmarket ↗</a>`;
 
     content.innerHTML = `
       <div class="detail-grid">
@@ -947,6 +968,7 @@
             <button type="button" class="btn ${selectedOwned ? 'subtle' : 'primary'} small" data-toggle-variant="${esc(selected.key)}">${selectedOwned ? 'Remove selected variant' : 'Mark selected variant owned'}</button>
             <button type="button" class="btn subtle small" data-own-all="${esc(card.key)}" ${allOwned ? 'disabled' : ''}>Own all variants</button>
             <button type="button" class="btn subtle small" data-clear-card="${esc(card.key)}" ${owned ? '' : 'disabled'}>Clear card</button>
+            ${marketLinks}
             <a class="btn subtle small" href="${esc(setJsonUrl)}" target="_blank" rel="noopener">Set JSON on CardCorpus ↗</a>
           </div>
 
@@ -1034,6 +1056,7 @@
       released: base.released || null,
       logo: base.logo || null,
       symbol: base.symbol || null,
+      hasMarketplaces: base.hasMarketplaces === true,
     };
   }
 
@@ -1286,10 +1309,13 @@
     return item?.label || String(code);
   }
 
-  function hydrateGenericCard(card, full, vocab) {
+  function hydrateGenericCard(card, full, vocab, marketData) {
+    const marketCard = marketData && marketData.cards ? marketData.cards[String(card.id)] : null;
+    const marketVariants = (marketCard && marketCard.variants) || {};
     const variants = (full.variants || []).map((v) => {
       const front = (v.picture || {}).front || {};
       const distributions = (v.distributions || []).map((d) => ({ id: d.id, name: d.name, category: d.category }));
+      const marketProduct = ((marketVariants[String(v.id)] || {}).cardmarket || {}).product;
       const tell = compactTell(v.tell) || vocab?.finish?.[v.finish]?.tell || null;
       const description = compactTell(v.description) || vocab?.role?.[v.role]?.description || null;
       const stamp = v.stamp;
@@ -1319,6 +1345,7 @@
         watermark: front.watermark || null,
         default: v.id === (full.defaultVariant || card.defaultVariant),
         imageIsFallback: false,
+        cardmarket: Number.isInteger(marketProduct) ? marketProduct : null,
       };
     });
     const fallbackImage = card.displayImage || (full.picture || {}).front?.image || variants.find((v) => v.image)?.image || null;
@@ -1331,6 +1358,9 @@
     card.variants = variants;
     card.variantCount = variants.length;
     card.defaultVariant = full.defaultVariant || card.defaultVariant;
+    card.cardmarket = Array.isArray(marketCard?.cardmarket)
+      ? marketCard.cardmarket.filter((p) => Number.isInteger(p))
+      : [];
     card.finishSummary = unique(variants.map((v) => v.finishLabel));
     card.image = (full.picture || {}).front?.image || card.image;
     card.displayImage = card.displayImage || (full.picture || {}).front?.image || fallbackImage;
@@ -1355,6 +1385,16 @@
     return null;
   }
 
+  function loadMarketplaceFile(setId) {
+    if (!setId) return Promise.resolve(null);
+    if (marketFileCache.has(setId)) return marketFileCache.get(setId);
+    const promise = fetch(`${API_BASE}marketplaces/${setId}.json`)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null);
+    marketFileCache.set(setId, promise);
+    return promise;
+  }
+
   async function ensureCardLoaded(card) {
     if (!card._needsLoad) return card;
     const setId = card.set.id;
@@ -1367,10 +1407,11 @@
       setFileCache.set(setId, setPromise);
       setPromise.catch(() => setFileCache.delete(setId));
     }
-    const [setData, vocab] = await Promise.all([setPromise, loadVocabulary()]);
+    const marketPromise = card.set.hasMarketplaces !== false ? loadMarketplaceFile(setId) : Promise.resolve(null);
+    const [setData, vocab, marketData] = await Promise.all([setPromise, loadVocabulary(), marketPromise]);
     const full = (setData.cards || []).find((c) => c.id === card.id);
     if (!full) throw new Error('Card was not found in its set file.');
-    hydrateGenericCard(card, full, vocab);
+    hydrateGenericCard(card, full, vocab, marketData);
     return card;
   }
 
