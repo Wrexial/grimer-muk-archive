@@ -17,7 +17,7 @@
       else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.dataset.theme = 'light';
     } catch (e) {}
   </script>
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
   <div class="app">
@@ -185,6 +185,7 @@
           <span class="binder-legend"><span class="legend-dot support"></span>Supporting slot</span>
           <span class="binder-tip-text">Click a pocket to edit · drag a pocket onto another to swap · saved in this browser</span>
         </div>
+        <div class="binder-coverage" id="binderCoverage"></div>
         <div class="binder-pages" id="binderPages"></div>
       </section>
 
@@ -332,6 +333,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

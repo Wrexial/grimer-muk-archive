@@ -1159,6 +1159,37 @@
         <div class="binder-grid">${pockets}</div>
       </article>`;
     }).join('');
+    renderBinderCoverage();
+  }
+
+  function renderBinderCoverage() {
+    const box = $('#binderCoverage');
+    if (!box || !state.binder) return;
+    const usedIds = new Set();
+    for (const page of state.binder.pages) {
+      for (const pocket of page.pockets) {
+        if (pocket.kind === 'artwork' && artworks.some((a) => a.id === pocket.artworkId)) usedIds.add(pocket.artworkId);
+      }
+    }
+    const sorted = artworks.slice().sort((a, b) => (a.dex - b.dex)
+      || (a._sortKey || '').localeCompare(b._sortKey || '')
+      || a.title.localeCompare(b.title));
+    const missing = sorted.filter((a) => !usedIds.has(a.id));
+    const usedCount = sorted.length - missing.length;
+    const pill = missing.length
+      ? `<span class="coverage-pill is-warn">⚠ ${usedCount} / ${sorted.length} artworks used · ${missing.length} missing</span>`
+      : `<span class="coverage-pill is-ok">✓ Art coverage: ${usedCount} / ${sorted.length} artworks used — every art is in this binder</span>`;
+    const items = sorted.map((a) => {
+      const used = usedIds.has(a.id);
+      return `<span class="coverage-item ${used ? 'is-used' : 'is-missing'}"><span class="coverage-mark">${used ? '✓' : '○'}</span>${esc(a.title)} <span class="coverage-meta">· ${esc(a.firstSet || '')} (${esc(a.firstYear || '—')})</span></span>`;
+    }).join('');
+    box.innerHTML = `<div class="coverage-summary">
+      ${pill}
+      <details class="coverage-details">
+        <summary>See all ${sorted.length} artworks</summary>
+        <div class="coverage-grid">${items}</div>
+      </details>
+    </div>`;
   }
 
   function openPocketEditor(pageId, index) {
