@@ -73,3 +73,11 @@ There is no linter, formatter, or test runner. Verify changes by running the loc
 - `README.md` has hardcoded counts (printings/variants/artworks/languages). If `build_data.py` changes the numbers, update README (and the `meta`-driven UI strings where relevant).
 - `data/` files are large (a few MB total); avoid loading them into context unnecessarily and never commit `.cache/`.
 - Binder pages are data-driven (`defaultBinderPages()` + sanitizers); changing the pocket schema needs matching updates to sanitize/import/export and the `STORAGE_BINDER` version.
+
+## Auto-commit & push to GitHub
+
+- After completing any task or change in this repo, automatically commit your work and push it to GitHub (`origin`, current branch, normally `main`).
+- Before committing, run the relevant tests/build/lint checks (see above) and make sure they pass.
+- Stage only the files you changed. Never commit ignored/generated output, `.env*` or secrets.
+- Use a clear, concise commit message describing the change.
+- If the push fails (credentials, network, rejected branch), leave the commit in place and report the failure so the user can resolve it.
