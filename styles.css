@@ -802,6 +802,8 @@ main { flex: 1; width: 100%; max-width: none; margin: 0 auto; padding: 26px clam
 .detail-facts div { min-width: 0; }
 .detail-facts dt { font-size: 10px; text-transform: uppercase; letter-spacing: 0.11em; color: var(--muted); font-weight: 750; margin-bottom: 2px; }
 .detail-facts dd { margin: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.detail-facts .price-fact .price-main { color: var(--text); font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.detail-facts .price-fact .cell-sub { font-weight: 600; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
 .cardmarket-btn { border-color: color-mix(in srgb, #3b9eff 42%, var(--border)); }
 .cardmarket-btn:hover { border-color: #3b9eff; color: #8fc8ff; }

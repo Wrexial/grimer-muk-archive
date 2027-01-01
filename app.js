@@ -67,11 +67,13 @@
   const speciesSummaryCache = new Map();
   const setFileCache = new Map();
   const marketFileCache = new Map();
+  const priceFileCache = new Map();
   let vocabPromise = null;
   const API_BASE = 'https://pokemon.cardcorpus.com/v1/';
   const CARDMARKET_PRODUCT_URL = 'https://www.cardmarket.com/en/Pokemon/Products?idProduct=';
   const CARDMARKET_SEARCH_URL = 'https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=';
-  const PRICES_SETS_URL = 'https://prices.cardcorpus.com/sets.json';
+  const PRICES_BASE = 'https://prices.cardcorpus.com/';
+  const PRICES_SETS_URL = `${PRICES_BASE}sets.json`;
   const PRICE_BATCH_SIZE = 64;
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -822,6 +824,20 @@
     if (preserveScroll) panel.scrollTop = scrollTop;
   }
 
+  function cardmarketPriceForVariant(card, variant) {
+    if (!card._priceLoaded) return { state: card._priceLoading ? 'loading' : 'idle' };
+    const variants = card._priceInfo?.variants || null;
+    if (!variants) return { state: 'empty' };
+    const variantPrices = variants[String(variant.id)] || null;
+    const price = variantPrices?.cardmarket || null;
+    if (!price || !Number.isFinite(price.price)) return { state: 'empty' };
+    return {
+      state: 'ready',
+      price,
+      day: card._priceInfo.day || null,
+    };
+  }
+
   function renderCardModal(preserveScroll = false) {
     const panel = $('#cardModal .modal-panel');
     const content = $('#cardModalContent');
@@ -938,6 +954,26 @@
       ? marketIds.map((product, index) => `<a class="btn subtle small cardmarket-btn" href="${esc(cardmarketProductUrl(product))}" target="_blank" rel="noopener noreferrer" aria-label="View ${esc(card.name)} on Cardmarket (opens in a new tab)" title="Open this product on Cardmarket in a new tab">View on Cardmarket${marketIds.length > 1 ? ` #${index + 1}` : ''} ↗</a>`).join('')
       : `<a class="btn subtle small cardmarket-btn" href="${esc(cardmarketSearchUrl(card))}" target="_blank" rel="noopener noreferrer" aria-label="Search Cardmarket for ${esc(card.name)} (opens in a new tab)" title="No exact Cardmarket product is paired with this printing in CardCorpus — opens a Cardmarket search">Search Cardmarket ↗</a>`;
 
+    const cardmarketPrice = cardmarketPriceForVariant(card, selected);
+    let priceFactHTML;
+    if (cardmarketPrice.state === 'loading') {
+      priceFactHTML = `<span class="cell-sub">Loading price…</span>`;
+    } else if (cardmarketPrice.state === 'ready') {
+      const cm = cardmarketPrice.price;
+      const details = [`trend${cardmarketPrice.day ? ` · ${formatDate(cardmarketPrice.day)}` : ''}`];
+      priceFactHTML = `<span class="price-main">${esc(formatPriceEur(cm.price))}</span> <span class="cell-sub">${esc(details.join(''))}</span>`;
+    } else {
+      priceFactHTML = `<span class="cell-sub">${cardmarketPrice.state === 'idle' ? 'Loading price…' : 'No Cardmarket price for this variant'}</span>`;
+    }
+    const priceTitleBits = [];
+    if (cardmarketPrice.state === 'ready') {
+      const cm = cardmarketPrice.price;
+      if (Number.isFinite(cm.low)) priceTitleBits.push(`low listing ${formatPriceEur(cm.low)}`);
+      if (Number.isFinite(cm.avg)) priceTitleBits.push(`average ${formatPriceEur(cm.avg)}`);
+      if (cardmarketPrice.day) priceTitleBits.push(`as of ${formatDate(cardmarketPrice.day)}`);
+    }
+    const priceFactTitle = priceTitleBits.length ? ` title="${esc(priceTitleBits.join(' · '))}"` : '';
+
     content.innerHTML = `
       <div class="detail-grid">
         <div class="detail-visual">
@@ -972,6 +1008,7 @@
             <div><dt>Species / form</dt><dd>${esc(formName)}</dd></div>
             <div><dt>Set type</dt><dd>${esc(card.set.typeLabel || card.set.type || '—')}${card.set.code ? ` · ${esc(card.set.code)}` : ''}</dd></div>
             <div><dt>Artwork</dt><dd>${esc(card.artworkTitle)} · ${plural(card.artworkCardCount, 'printing', 'printings')} · ${plural(card.artworkLanguageCount, 'language', 'languages')}</dd></div>
+            <div><dt>Cardmarket price</dt><dd class="price-fact"${priceFactTitle}>${priceFactHTML}</dd></div>
           </dl>
           <div class="detail-actions">
             <button type="button" class="btn ${selectedOwned ? 'subtle' : 'primary'} small" data-toggle-variant="${esc(selected.key)}">${selectedOwned ? 'Remove selected variant' : 'Mark selected variant owned'}</button>
@@ -1463,6 +1500,41 @@
       .catch(() => null);
     marketFileCache.set(setId, promise);
     return promise;
+  }
+
+  function loadPriceFile(setId) {
+    if (!setId) return Promise.resolve(null);
+    if (priceFileCache.has(setId)) return priceFileCache.get(setId);
+    const promise = fetch(`${PRICES_BASE}${setId}.json`)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null);
+    priceFileCache.set(setId, promise);
+    return promise;
+  }
+
+  function cardPriceId(card) {
+    if (card.id !== undefined && card.id !== null) return String(card.id);
+    return String(card.key || '').split('|').slice(1).join('|');
+  }
+
+  function ensureCardPriceData(card) {
+    if (!card || card._priceLoaded || card._priceLoading) return;
+    const setId = card.set?.id;
+    const cardId = cardPriceId(card);
+    if (!setId || !cardId) return;
+    card._priceLoading = true;
+    loadPriceFile(setId).then((payload) => {
+      card._priceLoading = false;
+      card._priceLoaded = true;
+      card._priceInfo = payload ? {
+        day: payload.day || payload.cardmarket?.day || null,
+        variants: payload.cards?.[String(cardId)] || {},
+      } : null;
+      if (state.activeCardKey === card.key) {
+        const modal = $('#cardModal');
+        if (modal && !modal.classList.contains('hidden')) renderCardModal(true);
+      }
+    });
   }
 
   async function ensureCardLoaded(card) {
@@ -2924,6 +2996,7 @@
         if (state.activeCardKey !== cardKey) return;
         renderCardModal(false);
         if (panel && opts.resetScroll !== false) panel.scrollTop = 0;
+        ensureCardPriceData(card);
         refreshProgress();
         if (state.view === 'species') renderSpeciesGallery();
       }).catch((err) => {
@@ -2933,6 +3006,7 @@
       return;
     }
     renderCardModal(false);
+    ensureCardPriceData(card);
     if (opts.resetScroll !== false) {
       if (panel) panel.scrollTop = 0;
     }
