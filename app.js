@@ -71,6 +71,8 @@
   const API_BASE = 'https://pokemon.cardcorpus.com/v1/';
   const CARDMARKET_PRODUCT_URL = 'https://www.cardmarket.com/en/Pokemon/Products?idProduct=';
   const CARDMARKET_SEARCH_URL = 'https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=';
+  const PRICES_SETS_URL = 'https://prices.cardcorpus.com/sets.json';
+  const PRICE_BATCH_SIZE = 64;
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -116,6 +118,13 @@
     const query = [card.englishName || card.name, card.set?.englishName || card.set?.name]
       .filter(Boolean).join(' ');
     return `${CARDMARKET_SEARCH_URL}${encodeURIComponent(query)}`;
+  }
+
+  function formatPriceEur(value) {
+    if (!Number.isFinite(value)) return '';
+    return new Intl.NumberFormat('en-IE', {
+      style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2,
+    }).format(value);
   }
 
   function imageTag(id, opts = {}) {
@@ -1290,6 +1299,67 @@
     return data;
   }
 
+  function priceForCardFromSetPrices(card, priceSets) {
+    const variants = priceSets?.[card.set.id]?.[String(card.id)];
+    if (!variants) return null;
+    const defaultPrice = card.defaultVariant ? variants[card.defaultVariant]?.cardmarket?.price : null;
+    if (Number.isFinite(defaultPrice)) return defaultPrice;
+    const values = Object.values(variants)
+      .map((variant) => variant?.cardmarket?.price)
+      .filter(Number.isFinite);
+    return values.length ? Math.min(...values) : null;
+  }
+
+  async function fetchSpeciesPrices(data, info) {
+    const setIds = Array.from(new Set(data.cards
+      .filter((card) => card.set.hasMarketplaces !== false)
+      .map((card) => card.set.id)
+      .filter(Boolean)));
+    info.prices = new Map();
+    info.day = null;
+    for (let index = 0; index < setIds.length; index += PRICE_BATCH_SIZE) {
+      const batch = setIds.slice(index, index + PRICE_BATCH_SIZE);
+      const res = await fetch(`${PRICES_SETS_URL}?sets=${batch.map((setId) => encodeURIComponent(setId)).join(',')}`);
+      if (!res.ok) throw new Error(`Price feed returned ${res.status}`);
+      const payload = await res.json();
+      if (!info.day && payload.cardmarket?.day) info.day = payload.cardmarket.day;
+      const priceSets = payload.sets || {};
+      for (const card of data.cards) {
+        if (info.prices.has(card.key)) continue;
+        const price = priceForCardFromSetPrices(card, priceSets);
+        if (Number.isFinite(price)) info.prices.set(card.key, price);
+      }
+    }
+  }
+
+  function ensureSpeciesPrices(data) {
+    if (!data) return Promise.resolve(null);
+    if (data.priceInfo?.status === 'ready') return Promise.resolve(data.priceInfo);
+    if (data._pricePromise) return data._pricePromise;
+    const info = data.priceInfo || { status: 'loading', day: null, prices: new Map(), error: null };
+    info.status = 'loading';
+    info.error = null;
+    data.priceInfo = info;
+    data._pricePromise = fetchSpeciesPrices(data, info)
+      .then(() => { info.status = 'ready'; })
+      .catch((err) => {
+        info.status = 'error';
+        info.error = err?.message || 'Price feed unavailable';
+      })
+      .then(() => {
+        data._pricePromise = null;
+        return info;
+      });
+    return data._pricePromise;
+  }
+
+  function maybeLoadSpeciesPrices(data) {
+    if (!data || data.priceInfo?.status === 'ready' || data.priceInfo?.status === 'loading') return;
+    ensureSpeciesPrices(data).then(() => {
+      if (state.view === 'species' && state.speciesData === data) renderSpeciesGallery();
+    });
+  }
+
   async function loadVocabulary() {
     if (!vocabPromise) {
       vocabPromise = fetch(`${API_BASE}vocabulary.json`).then((res) => {
@@ -1632,7 +1702,7 @@
           <p class="species-tagline">${esc(species.category || 'Pokémon')}${species.tagline ? ` — ${esc(species.tagline)}` : ''}</p>
           <div class="species-types">${typeBadgeHTML(species.types)}</div>
           <div class="species-stats-row">${statsHTML}</div>
-          <p class="species-source-note">Artwork-first gallery for this species, loaded live from CardCorpus. Languages, sets and printings are grouped by artwork; card variants load when you open a card.</p>
+          <p class="species-source-note">Artwork-first gallery for this species, loaded live from CardCorpus. Languages, sets and printings are grouped by artwork; card variants load when you open a card. Cardmarket price ranges show the lowest–highest trend price in euros across this artwork’s printings that have a listing.</p>
         </div>
       </div>`;
 
@@ -1664,6 +1734,7 @@
     renderSpeciesFilters(data);
     syncSpeciesFilterUI();
     renderSpeciesGallery();
+    maybeLoadSpeciesPrices(data);
   }
 
   function renderSpeciesFilters(data) {
@@ -1779,6 +1850,36 @@
     return list;
   }
 
+  function speciesArtworkPriceRange(artwork, priceInfo) {
+    if (!priceInfo || priceInfo.status !== 'ready') return null;
+    const values = [];
+    for (const card of artwork._cards || []) {
+      const price = priceInfo.prices.get(card.key);
+      if (Number.isFinite(price)) values.push(price);
+    }
+    if (!values.length) return { min: null, max: null, count: 0 };
+    return { min: Math.min(...values), max: Math.max(...values), count: values.length };
+  }
+
+  function speciesArtworkPriceHTML(artwork) {
+    const info = state.speciesData?.priceInfo;
+    if (!info) return '';
+    if (info.status === 'loading') {
+      return `<span class="artwork-price is-loading"><span class="artwork-price-label">Cardmarket</span><span class="artwork-price-value">…</span></span>`;
+    }
+    if (info.status !== 'ready') return '';
+    const range = speciesArtworkPriceRange(artwork, info);
+    if (!range || !range.count) {
+      return `<span class="artwork-price is-empty" title="No Cardmarket price is listed for this artwork's printings yet"><span class="artwork-price-label">Cardmarket</span><span class="artwork-price-value">—</span></span>`;
+    }
+    const value = range.min === range.max
+      ? formatPriceEur(range.min)
+      : `${formatPriceEur(range.min)} – ${formatPriceEur(range.max)}`;
+    const day = info.day ? ` · ${formatDate(info.day)}` : '';
+    const title = `Cardmarket trend price across ${plural(range.count, 'priced printing', 'priced printings')} for this artwork, in euros${day}`;
+    return `<span class="artwork-price" title="${esc(title)}"><span class="artwork-price-label">Cardmarket</span><span class="artwork-price-value">${esc(value)}</span></span>`;
+  }
+
   function speciesArtworkTileHTML(artwork) {
     const owned = artworkOwnedCount(artwork);
     const total = artwork._totalVariants || null;
@@ -1799,6 +1900,7 @@
         <span class="artwork-meta">
           <span class="artwork-title-row"><span class="artwork-title">${esc(artwork.title)}</span>${formTag}</span>
           <span class="artwork-sub">${esc(artwork.firstSet || '')} · ${esc(artwork.firstYear || '—')}</span>
+          ${speciesArtworkPriceHTML(artwork)}
         </span>
       </button>
       <div class="artwork-langs">
